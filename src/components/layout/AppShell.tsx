@@ -1,0 +1,309 @@
+import React, { useState } from 'react';
+import { Moon, PanelLeftClose, PanelLeftOpen, PanelTop, Settings, Sun } from 'lucide-react';
+import { motion } from 'framer-motion';
+import type { AppSection } from '@/types/models';
+import { useTheme } from '@/components/theme/ThemeProvider';
+import { SettingsDialog } from '@/components/settings/SettingsDialog';
+import { ClarityBrand } from '@/components/brand/ClarityLogo';
+import {
+  EventsIcon,
+  HabitsIcon,
+  HomeIcon,
+  MilestonesIcon,
+  ScratchbookIcon,
+  TasksIcon,
+  TimeIcon,
+} from '@/components/brand/SectionIcons';
+import { SECTION_THEMES } from '@/lib/sectionThemes';
+import { cn } from '@/lib/utils';
+
+interface NavItem {
+  id: AppSection;
+  label: string;
+  shortLabel: string;
+  icon: React.ComponentType<{ className?: string; active?: boolean; inverted?: boolean }>;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'home', label: 'Home', shortLabel: 'Home', icon: HomeIcon },
+  { id: 'tasks', label: 'Tasks', shortLabel: 'Tasks', icon: TasksIcon },
+  { id: 'habits', label: 'Habits', shortLabel: 'Habits', icon: HabitsIcon },
+  { id: 'milestones', label: 'Milestones', shortLabel: 'Goals', icon: MilestonesIcon },
+  { id: 'events', label: 'Events', shortLabel: 'Events', icon: EventsIcon },
+  { id: 'time', label: 'Time', shortLabel: 'Time', icon: TimeIcon },
+  { id: 'scratchbook', label: 'Scratchbook', shortLabel: 'Notes', icon: ScratchbookIcon },
+];
+
+const SIDEBAR_STORAGE_KEY = 'clarity-sidebar-collapsed';
+
+interface AppShellProps {
+  activeSection: AppSection;
+  onSelectSection: (section: AppSection) => void;
+  onToggleMenuBarPreview: () => void;
+  menuBarPreviewOpen: boolean;
+  children: React.ReactNode;
+}
+
+export function AppShell({
+  activeSection,
+  onSelectSection,
+  onToggleMenuBarPreview,
+  menuBarPreviewOpen,
+  children,
+}: AppShellProps) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const activeTheme = SECTION_THEMES[activeSection];
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleLightDark = () => {
+    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+  };
+
+  return (
+    <div
+      className={cn(
+        'flex h-full w-full flex-col text-foreground transition-colors duration-300 md:flex-row',
+        activeTheme.canvasBgClass,
+      )}
+    >
+      {/* Desktop macOS-style Collapsible Left Sidebar (Option C: Unified Bold + Solid Color Active Pill) */}
+      <motion.aside
+        initial={false}
+        animate={{ width: collapsed ? 68 : 238 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+        className={cn(
+          'hidden h-full shrink-0 flex-col overflow-hidden border-r border-border transition-colors duration-300 md:flex',
+          activeTheme.sidebarBgClass,
+        )}
+      >
+        <div
+          className={cn(
+            'flex items-center pb-3 pt-4',
+            collapsed ? 'flex-col gap-2.5 px-2' : 'justify-between px-4',
+          )}
+        >
+          <ClarityBrand collapsed={collapsed} section={activeSection} />
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10 cursor-pointer"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+
+        <nav className="flex-1 space-y-1 px-2.5 py-2">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeSection === item.id;
+            const itemTheme = SECTION_THEMES[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                title={collapsed ? item.label : undefined}
+                className={cn(
+                  'group relative flex w-full items-center overflow-hidden rounded-xl transition-colors cursor-pointer',
+                  collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2',
+                  active
+                    ? item.id === 'home'
+                      ? 'text-white dark:text-slate-900'
+                      : 'text-white'
+                    : 'text-foreground/75 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="sidebar-active-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className={cn('absolute inset-0 rounded-xl', itemTheme.solidPillClass)}
+                  />
+                )}
+                <Icon
+                  active={active}
+                  inverted={active}
+                  className="relative z-10 h-[18px] w-[18px]"
+                />
+                {!collapsed && (
+                  <span className="font-display relative z-10 truncate text-[13.5px] font-bold tracking-[-0.01em]">
+                    {item.label}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-1 border-t border-border/80 p-2.5">
+          <button
+            type="button"
+            onClick={onToggleMenuBarPreview}
+            title={collapsed ? 'Menu Bar Widget' : undefined}
+            className={cn(
+              'flex w-full items-center rounded-xl text-xs font-semibold transition-colors cursor-pointer',
+              collapsed ? 'justify-center py-2' : 'gap-2.5 px-3 py-2',
+              menuBarPreviewOpen
+                ? 'bg-black/8 text-foreground dark:bg-white/12'
+                : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+            )}
+          >
+            <PanelTop className="h-4 w-4 shrink-0" />
+            {!collapsed && <span className="truncate">Menu Bar Widget</span>}
+          </button>
+
+          <div
+            className={cn(
+              'flex items-center pt-0.5',
+              collapsed ? 'flex-col gap-1' : 'justify-between gap-1',
+            )}
+          >
+            <button
+              type="button"
+              onClick={toggleLightDark}
+              className={cn(
+                'flex items-center rounded-xl text-xs font-semibold text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8 cursor-pointer',
+                collapsed ? 'w-full justify-center py-2' : 'flex-1 gap-2.5 px-3 py-2',
+              )}
+              title="Toggle light/dark theme"
+            >
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-4 w-4 shrink-0" />
+              ) : (
+                <Moon className="h-4 w-4 shrink-0" />
+              )}
+              {!collapsed && (
+                <span className="truncate">
+                  {resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className={cn(
+                'rounded-xl p-2 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8 cursor-pointer',
+                collapsed && 'flex w-full justify-center',
+              )}
+              title="Settings & Backup"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </motion.aside>
+
+      {/* Mobile Top Bar */}
+      <header
+        className={cn(
+          'pt-safe flex items-center justify-between border-b border-border px-4 py-2.5 backdrop-blur-md transition-colors duration-300 md:hidden',
+          activeTheme.sidebarBgClass,
+        )}
+      >
+        <ClarityBrand size="sm" section={activeSection} />
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleLightDark}
+            className="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label="Toggle theme"
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded-lg p-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label="Settings"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area — Instant Mount + Smooth Opacity Settle (Zero Layout Jump) */}
+      <main className="relative flex-1 overflow-y-auto overflow-x-hidden">
+        <motion.div
+          key={activeSection}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="h-full w-full"
+        >
+          {children}
+        </motion.div>
+      </main>
+
+      {/* Mobile Bottom Tab Bar (7 color-led tabs) */}
+      <nav
+        className={cn(
+          'pb-safe grid grid-cols-7 border-t border-border px-0.5 pt-1 backdrop-blur-xl transition-colors duration-300 md:hidden',
+          activeTheme.sidebarBgClass,
+        )}
+      >
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeSection === item.id;
+          const itemTheme = SECTION_THEMES[item.id];
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectSection(item.id)}
+              className={cn(
+                'relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[9.5px] font-bold transition-colors',
+                active ? itemTheme.mobilePillTextClass : 'text-muted-foreground',
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="mobile-tab-pill"
+                  transition={{ type: 'spring', stiffness: 450, damping: 34 }}
+                  className={cn(
+                    'absolute inset-x-1 inset-y-0.5 rounded-xl',
+                    itemTheme.mobilePillBgClass,
+                  )}
+                />
+              )}
+              <Icon active={active} className="relative z-10 h-4 w-4" />
+              <span className="relative z-10">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+    </div>
+  );
+}

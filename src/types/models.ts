@@ -1,0 +1,100 @@
+export interface KanbanStage {
+  id: string;
+  name: string;
+  color: string;
+  order: number;
+  isCompleted: boolean;
+}
+
+export interface Subtask {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string;
+  subtasks: Subtask[];
+  dueDate: string | null; // YYYY-MM-DD
+  stageId: string;
+  order: number;
+  milestoneId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HabitPolarity = 'good' | 'bad';
+export type HabitFrequencyUnit = 'daily' | 'weekly' | 'monthly';
+
+export interface Habit {
+  id: string;
+  title: string;
+  description: string;
+  polarity: HabitPolarity;
+  targetCount: number;
+  frequencyUnit: HabitFrequencyUnit;
+  milestoneId: string | null;
+  coverId?: string;
+  createdAt: string;
+}
+
+export interface HabitLog {
+  id: string;
+  habitId: string;
+  date: string; // YYYY-MM-DD
+  count: number;
+}
+
+export interface Milestone {
+  id: string;
+  title: string;
+  description: string;
+  targetDate: string; // YYYY-MM-DD
+  completed: boolean;
+  coverId?: string;
+  createdAt: string;
+}
+
+export type EventRecurrence = 'none' | 'monthly' | 'yearly';
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  recurrence: EventRecurrence;
+  notes: string;
+  coverId?: string;
+  createdAt: string;
+}
+
+export interface ScratchNote {
+  id: string;
+  title: string;
+  content: string;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BackupPayload {
+  version: 1;
+  exportedAt: string;
+  stages: KanbanStage[];
+  tasks: Task[];
+  habits: Habit[];
+  habitLogs: HabitLog[];
+  milestones: Milestone[];
+  events: CalendarEvent[];
+  scratchNotes: ScratchNote[];
+}
+
+export type AppSection =
+  | 'home'
+  | 'tasks'
+  | 'habits'
+  | 'milestones'
+  | 'events'
+  | 'time'
+  | 'scratchbook';

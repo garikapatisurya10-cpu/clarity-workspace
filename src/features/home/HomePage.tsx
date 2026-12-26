@@ -1,0 +1,433 @@
+import { useMemo, useState } from 'react';
+import { ArrowRight, Calendar, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { toast } from 'sonner';
+import { useWorkspace } from '@/data/DataProvider';
+import { Badge } from '@/components/ui/badge';
+import { CoverArtSurface } from '@/components/shared/CoverArt';
+import {
+  EventsIcon,
+  HabitsIcon,
+  MilestonesIcon,
+  TasksIcon,
+} from '@/components/brand/SectionIcons';
+import { computeHabit14DayAnalytics, evaluateHabit } from '@/lib/habits';
+import { resolveEvents } from '@/lib/events';
+import { SECTION_THEMES } from '@/lib/sectionThemes';
+import { cn, formatRelativeCountdown, formatShortDate, toISODate, todayISO } from '@/lib/utils';
+import type { AppSection, Task } from '@/types/models';
+
+const QUOTES: Array<{ text: string; author: string }> = [
+  { text: 'Small daily improvements over time lead to stunning results.', author: 'Robin Sharma' },
+  { text: 'You do not rise to the level of your goals. You fall to the level of your systems.', author: 'James Clear' },
+  { text: 'Focus is a matter of deciding what things you are not going to do.', author: 'John Carmack' },
+  { text: 'Clarity about what matters provides clarity about what does not.', author: 'Cal Newport' },
+  { text: 'Waste no more time arguing what a good person should be. Be one.', author: 'Marcus Aurelius' },
+  { text: 'Simplicity is about subtracting the obvious and adding the meaningful.', author: 'John Maeda' },
+  { text: 'Action is the foundational key to all success.', author: 'Pablo Picasso' },
+  { text: 'How we spend our days is, of course, how we spend our lives.', author: 'Annie Dillard' },
+  { text: 'Done is better than perfect, and consistent beats intense.', author: 'Clarity' },
+  { text: 'Protect your attention like your most valuable asset—because it is.', author: 'Cal Newport' },
+];
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function getTomorrowISO(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return toISODate(d);
+}
+
+interface HomePageProps {
+  onNavigate: (section: AppSection) => void;
+}
+
+export function HomePage({ onNavigate }: HomePageProps) {
+  const { tasks, stages, habits, habitLogs, milestones, events, saveTask, setHabitLogCount } =
+    useWorkspace();
+  const [quoteIdx, setQuoteIdx] = useState(() => Math.floor(Math.random() * QUOTES.length));
+
+  const today = todayISO();
+  const tomorrow = getTomorrowISO();
+  const formattedToday = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
+
+  const completedStageIds = useMemo(
+    () => new Set(stages.filter((s) => s.isCompleted).map((s) => s.id)),
+    [stages],
+  );
+  const completedStage = stages.find((s) => s.isCompleted) ?? stages[stages.length - 1];
+
+  const openTasks = tasks.filter((t) => !completedStageIds.has(t.stageId));
+  const todayTasks = openTasks.filter((t) => t.dueDate !== null && t.dueDate <= today);
+  const tomorrowTasks = openTasks.filter((t) => t.dueDate === tomorrow);
+  const undatedFallback =
+    todayTasks.length === 0 ? openTasks.filter((t) => t.dueDate === null).slice(0, 5) : [];
+
+  const displayTodayTasks = todayTasks.length > 0 ? todayTasks : undatedFallback;
+  const { upcoming: upcomingEvents } = resolveEvents(events, today);
+  const activeMilestones = milestones.filter((m) => !m.completed).slice(0, 4);
+  const quote = QUOTES[quoteIdx];
+
+  const completeTask = async (task: Task) => {
+    if (!completedStage) return;
+    await saveTask({
+      ...task,
+      stageId: completedStage.id,
+      updatedAt: new Date().toISOString(),
+    });
+    toast.success(`Completed "${task.title}"`);
+  };
+
+  const logHabitToday = async (habitId: string, title: string) => {
+    const current =
+      habitLogs.find((l) => l.habitId === habitId && l.date === today)?.count ?? 0;
+    await setHabitLogCount(habitId, today, current + 1);
+    toast.success(`Logged "${title}"`);
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-5 py-7 md:px-10 md:py-10">
+      {/* Open Editorial Header (Zero Box-in-Box) */}
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+              {formattedToday}
+            </p>
+            <h1 className="font-display mt-1 text-3xl font-extrabold tracking-[-0.03em] text-foreground sm:text-[34px]">
+              {getGreeting()}, Surya
+            </h1>
+          </div>
+          <span className="text-xs font-semibold text-muted-foreground">
+            {openTasks.length} open {openTasks.length === 1 ? 'task' : 'tasks'} ·{' '}
+            {habits.length} {habits.length === 1 ? 'habit' : 'habits'}
+          </span>
+        </div>
+
+        {/* Clean Pull-Quote — No Card Wrapper */}
+        <div className="flex items-start justify-between gap-4 border-l-2 border-foreground/25 pl-4">
+          <div className="min-w-0 flex-1">
+            <p className="font-serif text-[16px] italic leading-relaxed text-foreground/85">
+              &ldquo;{quote.text}&rdquo;
+            </p>
+            <p className="mt-1 text-xs font-medium text-muted-foreground">— {quote.author}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQuoteIdx((i) => (i + 1) % QUOTES.length)}
+            className="mt-0.5 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+            title="Another quote"
+            aria-label="Another quote"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Section 1: Tasks — Dark Navy Blue Band */}
+      <section className="space-y-4 border-t-2 border-[#1e3a8a]/35 pt-5 dark:border-[#93b4f8]/30">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <TasksIcon active className="h-5 w-5" />
+            <h2
+              className={cn(
+                SECTION_THEMES.tasks.fontClass,
+                'text-lg font-bold tracking-tight text-[#1e3a8a] dark:text-[#93b4f8]',
+              )}
+            >
+              Tasks
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('tasks')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#1e3a8a] transition-opacity hover:opacity-75 dark:text-[#93b4f8] cursor-pointer"
+          >
+            All Tasks
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
+          {/* Today */}
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#1e3a8a] dark:text-[#93b4f8]">
+                Today
+              </span>
+              <span className="text-xs font-bold tabular-nums text-muted-foreground">
+                {displayTodayTasks.length}
+              </span>
+            </div>
+            {displayTodayTasks.length === 0 ? (
+              <p className="py-4 text-xs text-muted-foreground">Nothing due today.</p>
+            ) : (
+              <div className="divide-y divide-border/70 border-t border-border/70">
+                {displayTodayTasks.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => completeTask(t)}
+                      className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#1e3a8a]/50 text-transparent transition-colors hover:border-[#1e3a8a] hover:bg-[#1e3a8a]/10 hover:text-[#1e3a8a] dark:border-[#93b4f8]/50 dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
+                      title="Mark complete"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="flex-1 truncate text-sm font-medium text-foreground">
+                      {t.title}
+                    </span>
+                    {t.dueDate && t.dueDate < today && (
+                      <Badge variant="destructive">Overdue</Badge>
+                    )}
+                    {!t.dueDate && (
+                      <span className="text-[11px] text-muted-foreground">Open</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Tomorrow */}
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                Tomorrow
+              </span>
+              <span className="text-xs font-bold tabular-nums text-muted-foreground">
+                {tomorrowTasks.length}
+              </span>
+            </div>
+            {tomorrowTasks.length === 0 ? (
+              <p className="border-t border-border/70 py-4 text-xs text-muted-foreground">
+                No tasks scheduled for tomorrow.
+              </p>
+            ) : (
+              <div className="divide-y divide-border/70 border-t border-border/70">
+                {tomorrowTasks.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => completeTask(t)}
+                      className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] cursor-pointer"
+                      title="Mark complete"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="flex-1 truncate text-sm font-medium text-foreground">
+                      {t.title}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">Tomorrow</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2: Habits — Dark Forest Green Band */}
+      <section className="space-y-4 border-t-2 border-[#14532d]/35 pt-5 dark:border-[#86c9a0]/30">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <HabitsIcon active className="h-5 w-5" />
+            <h2
+              className={cn(
+                SECTION_THEMES.habits.fontClass,
+                'text-lg font-bold tracking-tight text-[#14532d] dark:text-[#86c9a0]',
+              )}
+            >
+              Habits
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('habits')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#14532d] transition-opacity hover:opacity-75 dark:text-[#86c9a0] cursor-pointer"
+          >
+            All Habits
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {habits.length === 0 ? (
+          <p className="py-2 text-xs text-muted-foreground">No habits tracked yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-x-8 divide-y divide-border/70 border-t border-border/70 md:grid-cols-2">
+            {habits.slice(0, 6).map((h) => {
+              const evalRes = evaluateHabit(h, habitLogs, today);
+              const analytics = computeHabit14DayAnalytics(h, habitLogs, today);
+              return (
+                <div
+                  key={h.id}
+                  onClick={() => onNavigate('habits')}
+                  className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-accent/35 cursor-pointer"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <CoverArtSurface
+                      coverId={h.coverId}
+                      fallbackSeed={h.id}
+                      className="h-8 w-8 shrink-0 rounded-lg ring-1 ring-black/5 dark:ring-white/10"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-foreground">{h.title}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {evalRes.periodCount}/{evalRes.target} {evalRes.periodLabel} ·{' '}
+                        <span className="font-semibold text-[#14532d] dark:text-[#86c9a0]">
+                          {analytics.consistencyPct}% (14d)
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.88 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      logHabitToday(h.id, h.title);
+                    }}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#14532d]/30 bg-[#14532d]/10 text-[#14532d] transition-colors hover:bg-[#14532d] hover:text-white dark:border-[#86c9a0]/30 dark:bg-[#14532d]/40 dark:text-[#bbf7d0] cursor-pointer"
+                    title="Log today"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </motion.button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Section 3: Milestones (Dark Red) & Events (Antique Gold) */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+        {/* Milestones — Dark Crimson Red */}
+        <section className="space-y-3 border-t-2 border-[#7f1d1d]/35 pt-5 dark:border-[#fca5a5]/30">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <MilestonesIcon active className="h-5 w-5" />
+              <h2
+                className={cn(
+                  SECTION_THEMES.milestones.fontClass,
+                  'text-lg font-bold tracking-tight text-[#7f1d1d] dark:text-[#fca5a5]',
+                )}
+              >
+                Milestones
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('milestones')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#7f1d1d] transition-opacity hover:opacity-75 dark:text-[#fca5a5] cursor-pointer"
+            >
+              All Milestones
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {activeMilestones.length === 0 ? (
+            <p className="py-2 text-xs text-muted-foreground">No active milestones yet.</p>
+          ) : (
+            <div className="divide-y divide-border/70 border-t border-border/70">
+              {activeMilestones.map((m) => {
+                const linked = tasks.filter((t) => t.milestoneId === m.id);
+                const done = linked.filter((t) => completedStageIds.has(t.stageId)).length;
+                const pct = linked.length > 0 ? Math.round((done / linked.length) * 100) : 0;
+                const countdown = formatRelativeCountdown(m.targetDate, today);
+
+                return (
+                  <div
+                    key={m.id}
+                    onClick={() => onNavigate('milestones')}
+                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-accent/35 cursor-pointer"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <CoverArtSurface
+                        coverId={m.coverId}
+                        fallbackSeed={m.id}
+                        className="h-8 w-8 shrink-0 rounded-lg ring-1 ring-black/5 dark:ring-white/10"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-foreground">{m.title}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {formatShortDate(m.targetDate)}
+                          {linked.length > 0 ? ` · ${done}/${linked.length} tasks (${pct}%)` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <Badge variant="outline">{countdown.label}</Badge>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Events — Antique Gold */}
+        <section className="space-y-3 border-t-2 border-[#92610a]/40 pt-5 dark:border-[#e6c27a]/30">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <EventsIcon active className="h-5 w-5" />
+              <h2
+                className={cn(
+                  SECTION_THEMES.events.fontClass,
+                  'text-lg font-bold tracking-tight text-[#854d0e] dark:text-[#e6c27a]',
+                )}
+              >
+                Events
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('events')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#854d0e] transition-opacity hover:opacity-75 dark:text-[#e6c27a] cursor-pointer"
+            >
+              All Events
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {upcomingEvents.length === 0 ? (
+            <p className="py-2 text-xs text-muted-foreground">No upcoming events.</p>
+          ) : (
+            <div className="divide-y divide-border/70 border-t border-border/70">
+              {upcomingEvents.slice(0, 5).map(({ event, nextDate, countdownLabel, daysUntil }) => (
+                <div
+                  key={event.id}
+                  onClick={() => onNavigate('events')}
+                  className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-accent/35 cursor-pointer"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <CoverArtSurface
+                      coverId={event.coverId}
+                      fallbackSeed={event.id}
+                      className="h-8 w-8 shrink-0 rounded-lg ring-1 ring-black/5 dark:ring-white/10"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {event.title}
+                      </p>
+                      <p className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <Calendar className="h-3 w-3" />
+                        {formatShortDate(nextDate)}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant={daysUntil <= 3 ? 'warning' : 'default'}>{countdownLabel}</Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
