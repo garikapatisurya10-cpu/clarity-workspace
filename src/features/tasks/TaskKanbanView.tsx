@@ -16,9 +16,10 @@ import { CSS } from '@dnd-kit/utilities';
 import { Calendar, CheckCircle2, Flag, ListChecks, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
+import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { cn, formatShortDate, todayISO } from '@/lib/utils';
 import type { KanbanStage, Task } from '@/types/models';
-import { getStageColorToken } from './stageColors';
+import { getStageColorToken, type StageColorToken } from './stageColors';
 
 interface TaskKanbanViewProps {
   tasks: Task[];
@@ -29,15 +30,19 @@ interface TaskKanbanViewProps {
 function KanbanCard({
   task,
   isDone,
+  colorToken,
   milestoneTitle,
   onClick,
   isOverlay = false,
+  justLanded = false,
 }: {
   task: Task;
   isDone: boolean;
+  colorToken: StageColorToken;
   milestoneTitle?: string;
   onClick?: () => void;
   isOverlay?: boolean;
+  justLanded?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
@@ -62,14 +67,16 @@ function KanbanCard({
       {...(isOverlay ? {} : listeners)}
       onClick={onClick}
       className={cn(
-        'group rounded-xl border border-border/90 bg-card p-3.5 shadow-2xs transition-all duration-150 cursor-grab active:cursor-grabbing hover:-translate-y-[1px] hover:border-ring/70 hover:shadow-sm',
+        'group rounded-xl border p-3.5 shadow-2xs transition-all duration-300 cursor-grab active:cursor-grabbing hover:-translate-y-[1px] hover:shadow-sm',
+        colorToken.cardGradientClass,
+        justLanded && 'clarity-kanban-wash',
         isDragging && 'opacity-30',
-        isOverlay && 'rotate-[1.5deg] scale-[1.02] shadow-2xl ring-1 ring-border',
+        isOverlay && 'rotate-[1.5deg] scale-[1.03] shadow-2xl ring-1 ring-border',
       )}
     >
       <div className="flex items-start gap-2">
         {isDone && (
-          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#14532d] dark:text-[#4ade80]" />
         )}
         <p
           className={cn(
@@ -88,11 +95,11 @@ function KanbanCard({
       )}
 
       {(task.dueDate || task.subtasks.length > 0 || milestoneTitle) && (
-        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-black/5 pt-2.5 text-[11px] text-muted-foreground dark:border-white/10">
           {task.dueDate && (
             <span
               className={cn(
-                'inline-flex items-center gap-1 rounded-md bg-secondary/70 px-1.5 py-0.5 font-medium',
+                'inline-flex items-center gap-1 rounded-md bg-background/70 px-1.5 py-0.5 font-medium',
                 isOverdue && 'bg-red-500/12 text-red-600 dark:text-red-400',
               )}
             >
@@ -101,13 +108,13 @@ function KanbanCard({
             </span>
           )}
           {task.subtasks.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-secondary/70 px-1.5 py-0.5 font-medium">
+            <span className="inline-flex items-center gap-1 rounded-md bg-background/70 px-1.5 py-0.5 font-medium">
               <ListChecks className="h-3 w-3" />
               {subtasksDone}/{task.subtasks.length}
             </span>
           )}
           {milestoneTitle && (
-            <span className="inline-flex max-w-[140px] items-center gap-1 truncate rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-violet-700 dark:text-violet-300">
+            <span className="inline-flex max-w-[140px] items-center gap-1 truncate rounded-md bg-background/75 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/80">
               <Flag className="h-2.5 w-2.5 shrink-0" />
               <span className="truncate">{milestoneTitle}</span>
             </span>
@@ -122,12 +129,14 @@ function KanbanColumn({
   stage,
   tasks,
   milestoneMap,
+  recentlyMovedId,
   onSelectTask,
   onQuickAdd,
 }: {
   stage: KanbanStage;
   tasks: Task[];
   milestoneMap: Map<string, string>;
+  recentlyMovedId: string | null;
   onSelectTask: (task: Task) => void;
   onQuickAdd: () => void;
 }) {
@@ -142,12 +151,13 @@ function KanbanColumn({
     <div
       ref={setNodeRef}
       className={cn(
-        'flex w-[300px] shrink-0 flex-col overflow-hidden rounded-2xl border border-border/85 bg-muted/35 transition-all duration-150',
-        isOver && 'border-ring bg-accent/55 ring-1 ring-ring/40',
+        'flex w-[300px] shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-200',
+        colorToken.columnBgClass,
+        isOver && 'scale-[1.01] ring-2 ring-foreground/25',
       )}
     >
-      {/* Subtle colored top accent bar */}
-      <div className={cn('h-1 w-full', colorToken.barClass)} />
+      {/* Distinct colored top accent bar */}
+      <div className={cn('h-1.5 w-full', colorToken.barClass)} />
 
       {/* Clear, Bold Column Header */}
       <div className="flex items-center justify-between px-3.5 pb-2.5 pt-3">
@@ -188,7 +198,9 @@ function KanbanColumn({
                 key={task.id}
                 task={task}
                 isDone={stage.isCompleted}
+                colorToken={colorToken}
                 milestoneTitle={task.milestoneId ? milestoneMap.get(task.milestoneId) : undefined}
+                justLanded={recentlyMovedId === task.id}
                 onClick={() => onSelectTask(task)}
               />
             ))
@@ -200,7 +212,7 @@ function KanbanColumn({
       <button
         type="button"
         onClick={onQuickAdd}
-        className="mx-2.5 mb-2.5 flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground cursor-pointer"
+        className="mx-2.5 mb-2.5 flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:bg-card/80 hover:text-foreground cursor-pointer"
       >
         <Plus className="h-3.5 w-3.5" />
         Add task
@@ -215,7 +227,9 @@ export function TaskKanbanView({
   onQuickAddInStage,
 }: TaskKanbanViewProps) {
   const { stages, milestones, saveTask } = useWorkspace();
+  const { triggerFeedback } = useFeedbackBurst();
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [recentlyMovedId, setRecentlyMovedId] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -224,6 +238,7 @@ export function TaskKanbanView({
 
   const milestoneMap = new Map(milestones.map((m) => [m.id, m.title]));
   const activeTask = activeTaskId ? tasks.find((t) => t.id === activeTaskId) ?? null : null;
+  const activeStage = activeTask ? stages.find((s) => s.id === activeTask.stageId) : null;
 
   const handleDragStart = (event: DragStartEvent) => {
     setActiveTaskId(String(event.active.id));
@@ -250,12 +265,20 @@ export function TaskKanbanView({
     if (!destinationStageId || destinationStageId === draggedTask.stageId) return;
 
     const destStage = stages.find((s) => s.id === destinationStageId);
+    setRecentlyMovedId(draggedTask.id);
+    window.setTimeout(() => {
+      setRecentlyMovedId((curr) => (curr === draggedTask.id ? null : curr));
+    }, 620);
+
     await saveTask({
       ...draggedTask,
       stageId: destinationStageId,
       updatedAt: new Date().toISOString(),
     });
     if (destStage) {
+      if (destStage.isCompleted) {
+        triggerFeedback({ mode: 'task', color: '#1e3a8a', label: 'Task Completed' });
+      }
       toast.success(`Moved to ${destStage.name}`);
     }
   };
@@ -276,6 +299,7 @@ export function TaskKanbanView({
               stage={stage}
               tasks={columnTasks}
               milestoneMap={milestoneMap}
+              recentlyMovedId={recentlyMovedId}
               onSelectTask={onSelectTask}
               onQuickAdd={() => onQuickAddInStage(stage.id)}
             />
@@ -283,11 +307,12 @@ export function TaskKanbanView({
         })}
       </div>
 
-      <DragOverlay>
+      <DragOverlay dropAnimation={null}>
         {activeTask ? (
           <KanbanCard
             task={activeTask}
-            isDone={stages.find((s) => s.id === activeTask.stageId)?.isCompleted ?? false}
+            isDone={activeStage?.isCompleted ?? false}
+            colorToken={getStageColorToken(activeStage?.color ?? 'navy')}
             milestoneTitle={
               activeTask.milestoneId ? milestoneMap.get(activeTask.milestoneId) : undefined
             }

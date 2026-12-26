@@ -2,7 +2,10 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { DataProvider, useWorkspace } from '@/data/DataProvider';
+import { getRepositoryForSpace } from '@/data/indexedDbRepository';
 import { ThemeProvider, useTheme } from '@/components/theme/ThemeProvider';
+import { PreferencesProvider, usePreferences } from '@/components/settings/PreferencesProvider';
+import { FeedbackBurstProvider } from '@/components/shared/FeedbackBurst';
 import { AppShell } from '@/components/layout/AppShell';
 import { HomePage } from '@/features/home/HomePage';
 import { TasksPage } from '@/features/tasks/TasksPage';
@@ -17,6 +20,7 @@ import type { AppSection } from '@/types/models';
 function WorkspaceApp() {
   const { ready } = useWorkspace();
   const { resolvedTheme } = useTheme();
+  const { preferences } = usePreferences();
   const [section, setSection] = useState<AppSection>('home');
   const [menuBarOpen, setMenuBarOpen] = useState(false);
 
@@ -48,7 +52,7 @@ function WorkspaceApp() {
         activeSection={section}
         onSelectSection={setSection}
         onToggleMenuBarPreview={() => setMenuBarOpen((o) => !o)}
-        menuBarPreviewOpen={menuBarOpen}
+        menuBarPreviewOpen={menuBarOpen && preferences.menuBarWidgetEnabled}
       >
         {section === 'home' && <HomePage onNavigate={setSection} />}
         {section === 'tasks' && <TasksPage />}
@@ -61,7 +65,7 @@ function WorkspaceApp() {
 
       {/* Floating macOS Menu Bar Widget Preview */}
       <AnimatePresence>
-        {menuBarOpen && (
+        {menuBarOpen && preferences.menuBarWidgetEnabled && (
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -85,12 +89,25 @@ function WorkspaceApp() {
   );
 }
 
+function ScopedWorkspace() {
+  const { activeSpace } = usePreferences();
+  const repo = getRepositoryForSpace(activeSpace);
+
+  return (
+    <DataProvider repository={repo}>
+      <FeedbackBurstProvider>
+        <WorkspaceApp />
+      </FeedbackBurstProvider>
+    </DataProvider>
+  );
+}
+
 export function App() {
   return (
     <ThemeProvider>
-      <DataProvider>
-        <WorkspaceApp />
-      </DataProvider>
+      <PreferencesProvider>
+        <ScopedWorkspace />
+      </PreferencesProvider>
     </ThemeProvider>
   );
 }

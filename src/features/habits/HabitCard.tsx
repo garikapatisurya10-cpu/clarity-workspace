@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { useWorkspace } from '@/data/DataProvider';
+import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { computeHabit14DayAnalytics, evaluateHabit, formatFrequencyRule, getLastNDays } from '@/lib/habits';
 import { cn, todayISO } from '@/lib/utils';
 import { CoverArtSurface } from '@/components/shared/CoverArt';
@@ -16,6 +17,7 @@ interface HabitCardProps {
 
 export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardProps) {
   const { habitLogs, setHabitLogCount } = useWorkspace();
+  const { triggerFeedback } = useFeedbackBurst();
   const today = todayISO();
   const days = getLastNDays(7, today);
   const evaluation = evaluateHabit(habit, habitLogs, today);
@@ -31,9 +33,24 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
     const next = Math.max(0, countForDate(iso) + delta);
     await setHabitLogCount(habit.id, iso, next);
     if (iso === today && delta > 0) {
-      toast.success(
-        habit.polarity === 'good' ? `Logged "${habit.title}"` : `Recorded "${habit.title}"`,
-      );
+      if (habit.polarity === 'good') {
+        const nextPeriodCount = evaluation.periodCount + delta;
+        if (nextPeriodCount >= evaluation.target) {
+          triggerFeedback({ kind: 'celebrate', color: '#14532d', label: 'Habit goal met!' });
+        } else {
+          triggerFeedback({ kind: 'celebrate', color: '#14532d', label: 'Great momentum!' });
+        }
+        toast.success(`Logged "${habit.title}"`);
+      } else {
+        const nextPeriodCount = evaluation.periodCount + delta;
+        const exceeded = nextPeriodCount > evaluation.target;
+        triggerFeedback({
+          mode: 'bad-habit',
+          color: exceeded ? '#7f1d1d' : '#854d0e',
+          label: exceeded ? "Don't Give Up — Reset Cleanly" : 'Mindful Check-In',
+        });
+        toast.warning(`Recorded "${habit.title}"`);
+      }
     }
   };
 
@@ -42,6 +59,13 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
     const current = countForDate(iso);
     const next = current > 0 ? 0 : 1;
     await setHabitLogCount(habit.id, iso, next);
+    if (next > 0) {
+      if (habit.polarity === 'good') {
+        triggerFeedback({ kind: 'celebrate', color: '#14532d', label: 'Habit logged!' });
+      } else {
+        triggerFeedback({ kind: 'notice', color: '#991b1b', label: 'Take notice' });
+      }
+    }
   };
 
   const statusBadge = () => {
@@ -83,7 +107,7 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
           onOpenDetails();
         }
       }}
-      className="group rounded-2xl border border-border bg-card p-5 shadow-2xs transition-all duration-150 hover:-translate-y-[1px] hover:border-ring/70 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+      className="group rounded-2xl border border-border bg-card p-5 shadow-2xs transition-all duration-200 hover:-translate-y-[2px] hover:border-ring/60 hover:shadow-md hover:ring-1 hover:ring-foreground/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
     >
       {/* Card Header */}
       <div className="flex items-start justify-between gap-3">

@@ -3,9 +3,9 @@ import { Check, Copy, Eraser } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { parseTimeConversion } from '@/lib/timeConversion';
+import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { cn } from '@/lib/utils';
 
-const STORAGE_KEY = 'clarity-time-pad';
 const DEFAULT_EXAMPLE = '9AM CST to EST\n9AM IST to NewYork';
 
 interface TimeConversionPadProps {
@@ -13,9 +13,12 @@ interface TimeConversionPadProps {
 }
 
 export function TimeConversionPad({ compact = false }: TimeConversionPadProps) {
+  const { activeSpace } = usePreferences();
+  const storageKey = activeSpace === 'work' ? 'clarity-time-pad-work' : 'clarity-time-pad';
+
   const [text, setText] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = localStorage.getItem(storageKey);
       return saved !== null ? saved : DEFAULT_EXAMPLE;
     } catch {
       return DEFAULT_EXAMPLE;
@@ -25,11 +28,20 @@ export function TimeConversionPad({ compact = false }: TimeConversionPadProps) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, text);
+      const saved = localStorage.getItem(storageKey);
+      setText(saved !== null ? saved : DEFAULT_EXAMPLE);
+    } catch {
+      setText(DEFAULT_EXAMPLE);
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, text);
     } catch {
       // ignore storage errors
     }
-  }, [text]);
+  }, [storageKey, text]);
 
   const lines = text.split('\n');
   const results = lines.map((line) => parseTimeConversion(line));

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Calendar, CheckCircle2, CheckSquare, Clock, Minus, Plus, Repeat, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
+import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { evaluateHabit } from '@/lib/habits';
 import { resolveEvents } from '@/lib/events';
 import { cn, createId, formatShortDate, todayISO } from '@/lib/utils';
@@ -17,6 +18,7 @@ interface MenuBarPopoverProps {
 
 export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverProps) {
   const { tasks, stages, habits, habitLogs, events, saveTask, setHabitLogCount } = useWorkspace();
+  const { preferences, activeSpace, setActiveSpace } = usePreferences();
   const [tab, setTab] = useState<MenuTab>('tasks');
   const [quickTask, setQuickTask] = useState('');
 
@@ -75,12 +77,32 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
       )}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-border/80 px-3.5 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-border/80 px-3.5 py-2.5">
         <div className="flex items-center gap-2">
           <ClarityBrand size="sm" />
-          <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-            Menu Bar
-          </span>
+          {preferences.workProfileEnabled ? (
+            <div className="inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5 text-[10px] font-bold">
+              {(['personal', 'work'] as const).map((space) => (
+                <button
+                  key={space}
+                  type="button"
+                  onClick={() => setActiveSpace(space)}
+                  className={cn(
+                    'rounded-md px-1.5 py-0.5 capitalize transition-all cursor-pointer',
+                    activeSpace === space
+                      ? 'bg-card text-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {space}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+              Menu Bar
+            </span>
+          )}
         </div>
         {onClose && (
           <button

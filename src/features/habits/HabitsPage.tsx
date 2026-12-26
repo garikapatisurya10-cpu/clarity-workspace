@@ -63,10 +63,20 @@ export function HabitsPage() {
       ) : (
         <div className="space-y-7">
           {goodHabits.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="font-display text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Build · {goodHabits.length}
-              </h2>
+            <section className="space-y-3.5">
+              <div className="border-l-2 border-[#14532d]/50 pl-3.5 dark:border-[#86c9a0]/50">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-sm font-bold tracking-tight text-[#14532d] dark:text-[#86c9a0]">
+                    Cultivate · Good Habits
+                  </h2>
+                  <span className="rounded-full bg-[#14532d]/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#14532d] dark:bg-[#14532d]/40 dark:text-[#bbf7d0]">
+                    {goodHabits.length}
+                  </span>
+                </div>
+                <p className="mt-0.5 font-serif text-xs italic text-muted-foreground">
+                  &ldquo;We are what we repeatedly do. Excellence, then, is not an act, but a habit.&rdquo;
+                </p>
+              </div>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {goodHabits.map((h) => (
                   <HabitCard
@@ -81,10 +91,20 @@ export function HabitsPage() {
           )}
 
           {badHabits.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="font-display text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Limit · {badHabits.length}
-              </h2>
+            <section className="space-y-3.5">
+              <div className="border-l-2 border-[#7f1d1d]/50 pl-3.5 dark:border-[#fca5a5]/50">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-sm font-bold tracking-tight text-[#7f1d1d] dark:text-[#fca5a5]">
+                    Mindful Limits · Habits to Curb
+                  </h2>
+                  <span className="rounded-full bg-[#7f1d1d]/10 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#7f1d1d] dark:bg-[#7f1d1d]/40 dark:text-[#fecaca]">
+                    {badHabits.length}
+                  </span>
+                </div>
+                <p className="mt-0.5 font-serif text-xs italic text-muted-foreground">
+                  &ldquo;Every pause before an old habit is a quiet victory of self-mastery.&rdquo;
+                </p>
+              </div>
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 {badHabits.map((h) => (
                   <HabitCard

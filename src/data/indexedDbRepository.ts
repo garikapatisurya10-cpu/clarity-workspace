@@ -20,8 +20,8 @@ class ClarityDatabase extends Dexie {
   events!: EntityTable<CalendarEvent, 'id'>;
   scratchNotes!: EntityTable<ScratchNote, 'id'>;
 
-  constructor() {
-    super('ClarityPersonalWorkspaceDB');
+  constructor(dbName: string) {
+    super(dbName);
     this.version(1).stores({
       stages: 'id, order',
       tasks: 'id, stageId, milestoneId, dueDate, order',
@@ -35,13 +35,17 @@ class ClarityDatabase extends Dexie {
 }
 
 export const DEFAULT_STAGES: KanbanStage[] = [
-  { id: 'stage-todo', name: 'To Do', color: 'zinc', order: 0, isCompleted: false },
-  { id: 'stage-in-progress', name: 'In Progress', color: 'blue', order: 1, isCompleted: false },
-  { id: 'stage-done', name: 'Done', color: 'emerald', order: 2, isCompleted: true },
+  { id: 'stage-todo', name: 'To Do', color: 'navy', order: 0, isCompleted: false },
+  { id: 'stage-in-progress', name: 'In Progress', color: 'gold', order: 1, isCompleted: false },
+  { id: 'stage-done', name: 'Done', color: 'forest', order: 2, isCompleted: true },
 ];
 
 export class IndexedDBRepository implements DataRepository {
-  private db = new ClarityDatabase();
+  private db: ClarityDatabase;
+
+  constructor(dbName: string = 'ClarityPersonalWorkspaceDB') {
+    this.db = new ClarityDatabase(dbName);
+  }
 
   async initialize(): Promise<void> {
     const stageCount = await this.db.stages.count();
@@ -218,4 +222,10 @@ export class IndexedDBRepository implements DataRepository {
   }
 }
 
-export const defaultRepository = new IndexedDBRepository();
+export const personalRepository = new IndexedDBRepository('ClarityPersonalWorkspaceDB');
+export const workRepository = new IndexedDBRepository('ClarityWorkWorkspaceDB');
+export const defaultRepository = personalRepository;
+
+export function getRepositoryForSpace(space: 'personal' | 'work'): DataRepository {
+  return space === 'work' ? workRepository : personalRepository;
+}

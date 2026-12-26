@@ -93,6 +93,7 @@ export function DataProvider({
 
   useEffect(() => {
     let active = true;
+    setReady(false);
     (async () => {
       await repository.initialize();
       if (!active) return;

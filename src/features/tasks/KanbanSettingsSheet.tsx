@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useWorkspace } from '@/data/DataProvider';
 import { createId, cn } from '@/lib/utils';
-import { STAGE_COLORS, getStageDotClass } from './stageColors';
+import { STAGE_COLORS, getNextDistinctStageColor, getStageDotClass } from './stageColors';
 
 interface KanbanSettingsSheetProps {
   open: boolean;
@@ -23,7 +23,9 @@ interface KanbanSettingsSheetProps {
 export function KanbanSettingsSheet({ open, onOpenChange }: KanbanSettingsSheetProps) {
   const { stages, tasks, saveStage, saveStages, deleteStage } = useWorkspace();
   const [newStageName, setNewStageName] = useState('');
-  const [newStageColor, setNewStageColor] = useState('zinc');
+  const [newStageColor, setNewStageColor] = useState(() =>
+    getNextDistinctStageColor(stages.map((s) => s.color)),
+  );
 
   const handleAddStage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,7 +39,7 @@ export function KanbanSettingsSheet({ open, onOpenChange }: KanbanSettingsSheetP
       isCompleted: false,
     });
     setNewStageName('');
-    setNewStageColor('zinc');
+    setNewStageColor(getNextDistinctStageColor([...stages.map((s) => s.color), newStageColor]));
     toast.success(`Stage "${trimmed}" added`);
   };
 

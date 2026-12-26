@@ -1,0 +1,158 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+
+export type WorkspaceSpace = 'personal' | 'work';
+
+export interface AppPreferences {
+  userName: string;
+  workProfileEnabled: boolean;
+  menuBarWidgetEnabled: boolean;
+}
+
+const PREFS_KEY = 'clarity-preferences';
+const SPACE_KEY = 'clarity-active-space';
+const SYNC_CHANNEL = 'clarity-workspace-sync';
+
+const DEFAULT_PREFS: AppPreferences = {
+  userName: 'Surya',
+  workProfileEnabled: true,
+  menuBarWidgetEnabled: true,
+};
+
+interface PreferencesContextValue {
+  preferences: AppPreferences;
+  updatePreferences: (patch: Partial<AppPreferences>) => void;
+  activeSpace: WorkspaceSpace;
+  setActiveSpace: (space: WorkspaceSpace) => void;
+}
+
+const PreferencesContext = createContext<PreferencesContextValue | null>(null);
+
+function loadPreferences(): AppPreferences {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    return {
+      userName: typeof parsed.userName === 'string' ? parsed.userName : DEFAULT_PREFS.userName,
+      workProfileEnabled:
+        typeof parsed.workProfileEnabled === 'boolean'
+          ? parsed.workProfileEnabled
+          : DEFAULT_PREFS.workProfileEnabled,
+      menuBarWidgetEnabled:
+        typeof parsed.menuBarWidgetEnabled === 'boolean'
+          ? parsed.menuBarWidgetEnabled
+          : DEFAULT_PREFS.menuBarWidgetEnabled,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function loadActiveSpace(workEnabled: boolean): WorkspaceSpace {
+  if (!workEnabled) return 'personal';
+  try {
+    const raw = localStorage.getItem(SPACE_KEY);
+    return raw === 'work' ? 'work' : 'personal';
+  } catch {
+    return 'personal';
+  }
+}
+
+export function PreferencesProvider({ children }: { children: React.ReactNode }) {
+  const [preferences, setPreferences] = useState<AppPreferences>(() => loadPreferences());
+  const [activeSpace, setActiveSpaceState] = useState<WorkspaceSpace>(() =>
+    loadActiveSpace(loadPreferences().workProfileEnabled),
+  );
+
+  // Sync space & preferences across tabs / windows (including Tauri Menu Bar window)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PREFS_KEY) {
+        const nextPrefs = loadPreferences();
+        setPreferences(nextPrefs);
+        if (!nextPrefs.workProfileEnabled) setActiveSpaceState('personal');
+      }
+      if (e.key === SPACE_KEY) {
+        setActiveSpaceState(e.newValue === 'work' ? 'work' : 'personal');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(SYNC_CHANNEL);
+      channel.onmessage = (event) => {
+        const msg = event.data as { type?: string; space?: WorkspaceSpace; prefs?: AppPreferences };
+        if (msg?.type === 'space' && (msg.space === 'personal' || msg.space === 'work')) {
+          setActiveSpaceState(msg.space);
+        } else if (msg?.type === 'prefs' && msg.prefs) {
+          setPreferences(msg.prefs);
+          if (!msg.prefs.workProfileEnabled) setActiveSpaceState('personal');
+        }
+      };
+    }
+
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      channel?.close();
+    };
+  }, []);
+
+  const updatePreferences = useCallback((patch: Partial<AppPreferences>) => {
+    setPreferences((prev) => {
+      const next: AppPreferences = { ...prev, ...patch };
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      if (!next.workProfileEnabled) {
+        setActiveSpaceState('personal');
+        try {
+          localStorage.setItem(SPACE_KEY, 'personal');
+        } catch {
+          // ignore
+        }
+      }
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel(SYNC_CHANNEL);
+        ch.postMessage({ type: 'prefs', prefs: next });
+        ch.close();
+      }
+      return next;
+    });
+  }, []);
+
+  const setActiveSpace = useCallback((space: WorkspaceSpace) => {
+    setActiveSpaceState(space);
+    try {
+      localStorage.setItem(SPACE_KEY, space);
+    } catch {
+      // ignore
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(SYNC_CHANNEL);
+      ch.postMessage({ type: 'space', space });
+      ch.close();
+    }
+  }, []);
+
+  return (
+    <PreferencesContext.Provider
+      value={{
+        preferences,
+        updatePreferences,
+        activeSpace: preferences.workProfileEnabled ? activeSpace : 'personal',
+        setActiveSpace,
+      }}
+    >
+      {children}
+    </PreferencesContext.Provider>
+  );
+}
+
+export function usePreferences() {
+  const ctx = useContext(PreferencesContext);
+  if (!ctx) throw new Error('usePreferences must be used inside PreferencesProvider');
+  return ctx;
+}

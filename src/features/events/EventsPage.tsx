@@ -78,7 +78,7 @@ export function EventsPage() {
                   <div
                     key={event.id}
                     onClick={() => openEdit(event)}
-                    className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-accent/45 cursor-pointer"
+                    className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <CoverArtSurface

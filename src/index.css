@@ -256,6 +256,20 @@ h3,
   will-change: opacity, transform;
 }
 
+/* K2: Left-to-Right Color Wash when a Kanban card lands in a new stage */
+@keyframes clarity-kanban-wash {
+  0% {
+    clip-path: inset(0 100% 0 0 round 12px);
+  }
+  100% {
+    clip-path: inset(0 0% 0 0 round 12px);
+  }
+}
+
+.clarity-kanban-wash {
+  animation: clarity-kanban-wash 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Subtle macOS-style scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

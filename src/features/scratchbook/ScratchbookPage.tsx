@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeft, Pin, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  Bold,
+  Italic,
+  PanelLeft,
+  Pin,
+  Plus,
+  Search,
+  Strikethrough,
+  Trash2,
+  Underline,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -12,14 +22,19 @@ import {
 } from '@/components/ui/select';
 import { useWorkspace } from '@/data/DataProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
+import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
 import { cn, createId } from '@/lib/utils';
 import type { ScratchNote } from '@/types/models';
 
-type WritingFont = 'serif' | 'sans';
+type WritingFont = 'serif' | 'sans' | 'comic';
 const FONT_STORAGE_KEY = 'clarity-scratch-font';
 
-function deriveTitle(content: string): string {
-  const firstLine = content
+function deriveTitle(html: string): string {
+  const plain = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(div|p)>/gi, '\n')
+    .replace(/<[^>]*>/g, '');
+  const firstLine = plain
     .split('\n')
     .map((l) => l.trim())
     .find(Boolean);
@@ -34,7 +49,7 @@ function formatNoteTime(iso: string): string {
 export function ScratchbookPage() {
   const { scratchNotes, saveScratchNote, deleteScratchNote } = useWorkspace();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draftHtml, setDraftHtml] = useState('');
   const [query, setQuery] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isTyping, setIsTyping] = useState(false);
@@ -43,12 +58,14 @@ export function ScratchbookPage() {
   const [font, setFont] = useState<WritingFont>(() => {
     try {
       const saved = localStorage.getItem(FONT_STORAGE_KEY);
-      return saved === 'sans' ? 'sans' : 'serif';
+      if (saved === 'sans' || saved === 'comic' || saved === 'serif') return saved;
     } catch {
-      return 'serif';
+      // ignore
     }
+    return 'serif';
   });
 
+  const editorRef = useRef<HTMLDivElement | null>(null);
   const typingTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -56,7 +73,9 @@ export function ScratchbookPage() {
     const q = query.trim().toLowerCase();
     if (!q) return scratchNotes;
     return scratchNotes.filter(
-      (n) => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q),
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        extractPlainText(n.content).toLowerCase().includes(q),
     );
   }, [scratchNotes, query]);
 
@@ -67,9 +86,13 @@ export function ScratchbookPage() {
     return scratchNotes[0] ?? null;
   }, [scratchNotes, selectedId]);
 
-  // Sync draft when switching notes
+  // Sync editor DOM cleanly when switching notes
   useEffect(() => {
-    setDraft(activeNote?.content ?? '');
+    const clean = sanitizeNoteHtml(activeNote?.content ?? '');
+    setDraftHtml(clean);
+    if (editorRef.current && editorRef.current.innerHTML !== clean) {
+      editorRef.current.innerHTML = clean;
+    }
     if (activeNote && !selectedId) {
       setSelectedId(activeNote.id);
     }
@@ -96,11 +119,16 @@ export function ScratchbookPage() {
     };
     await saveScratchNote(note);
     setSelectedId(note.id);
-    setDraft('');
+    setDraftHtml('');
+    if (editorRef.current) {
+      editorRef.current.innerHTML = '';
+      editorRef.current.focus();
+    }
   };
 
-  const handleContentChange = (value: string) => {
-    setDraft(value);
+  const scheduleSave = (rawHtml: string) => {
+    const clean = sanitizeNoteHtml(rawHtml);
+    setDraftHtml(clean);
     setIsTyping(true);
     setSaveState('saving');
 
@@ -113,15 +141,15 @@ export function ScratchbookPage() {
       if (activeNote) {
         await saveScratchNote({
           ...activeNote,
-          title: deriveTitle(value),
-          content: value,
+          title: deriveTitle(clean),
+          content: clean,
           updatedAt: now,
         });
-      } else if (value.trim()) {
+      } else if (extractPlainText(clean)) {
         const note: ScratchNote = {
           id: createId(),
-          title: deriveTitle(value),
-          content: value,
+          title: deriveTitle(clean),
+          content: clean,
           pinned: false,
           createdAt: now,
           updatedAt: now,
@@ -133,18 +161,41 @@ export function ScratchbookPage() {
     }, 350);
   };
 
-  // Plain-text paste guardrail (like Antinote)
-  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const applyFormat = (cmd: 'bold' | 'italic' | 'underline' | 'strikeThrough') => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false);
+    if (editorRef.current) {
+      scheduleSave(editorRef.current.innerHTML);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.metaKey || e.ctrlKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'b') {
+        e.preventDefault();
+        applyFormat('bold');
+      } else if (key === 'i') {
+        e.preventDefault();
+        applyFormat('italic');
+      } else if (key === 'u') {
+        e.preventDefault();
+        applyFormat('underline');
+      } else if (key === 'x' && e.shiftKey) {
+        e.preventDefault();
+        applyFormat('strikeThrough');
+      }
+    }
+  };
+
+  // Plain-text paste guardrail (strips foreign HTML formatting cleanly)
+  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     e.preventDefault();
     const plain = e.clipboardData.getData('text/plain');
-    const el = e.currentTarget;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-    const next = draft.slice(0, start) + plain + draft.slice(end);
-    handleContentChange(next);
-    requestAnimationFrame(() => {
-      el.selectionStart = el.selectionEnd = start + plain.length;
-    });
+    document.execCommand('insertText', false, plain);
+    if (editorRef.current) {
+      scheduleSave(editorRef.current.innerHTML);
+    }
   };
 
   const handleTogglePin = async (note: ScratchNote) => {
@@ -161,7 +212,8 @@ export function ScratchbookPage() {
     toast.success('Note deleted');
   };
 
-  const wordCount = draft.trim() ? draft.trim().split(/\s+/).length : 0;
+  const plainText = extractPlainText(draftHtml);
+  const wordCount = plainText ? plainText.split(/\s+/).length : 0;
 
   return (
     <div
@@ -170,7 +222,7 @@ export function ScratchbookPage() {
         if (isTyping) setIsTyping(false);
       }}
     >
-      {/* Collapsible Minimalist Note List (Bear-style) */}
+      {/* Collapsible Minimalist Note List */}
       <AnimatePresence initial={false}>
         {sidebarOpen && (
           <motion.aside
@@ -271,14 +323,14 @@ export function ScratchbookPage() {
 
       {/* Distraction-Free Paper Writing Canvas */}
       <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Zen-fading minimalist toolbar */}
+        {/* Zen-fading minimalist toolbar with Formatting & 3-Font Switcher */}
         <div
           className={cn(
-            'flex items-center justify-between gap-2 px-3 py-3 transition-opacity duration-500 sm:px-5 md:px-6',
-            isTyping ? 'opacity-15 hover:opacity-100' : 'opacity-100',
+            'flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 transition-opacity duration-500 sm:px-5 md:px-6',
+            isTyping ? 'opacity-20 hover:opacity-100' : 'opacity-100',
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSidebarOpen((s) => !s)}
@@ -298,13 +350,10 @@ export function ScratchbookPage() {
               <Plus className="h-4 w-4" />
             </Button>
             {scratchNotes.length > 1 && (
-              <div className="min-w-0 flex-1 max-w-[148px] sm:hidden">
-                <Select
-                  value={activeNote?.id ?? ''}
-                  onValueChange={(val) => setSelectedId(val)}
-                >
-                  <SelectTrigger className="h-8 px-2.5 text-[11px]">
-                    <SelectValue placeholder="Select note" />
+              <div className="min-w-0 max-w-[130px] flex-1 sm:hidden">
+                <Select value={activeNote?.id ?? ''} onValueChange={(val) => setSelectedId(val)}>
+                  <SelectTrigger className="h-8 px-2 text-[11px]">
+                    <SelectValue placeholder="Note" />
                   </SelectTrigger>
                   <SelectContent>
                     {scratchNotes.map((n) => (
@@ -316,16 +365,64 @@ export function ScratchbookPage() {
                 </Select>
               </div>
             )}
+
+            {/* Formatting Controls (B / I / U / S) */}
+            <div className="inline-flex items-center rounded-lg border border-border/80 bg-card/80 p-0.5">
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyFormat('bold');
+                }}
+                title="Bold (Ctrl/Cmd + B)"
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <Bold className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyFormat('italic');
+                }}
+                title="Italic (Ctrl/Cmd + I)"
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <Italic className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyFormat('underline');
+                }}
+                title="Underline (Ctrl/Cmd + U)"
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <Underline className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyFormat('strikeThrough');
+                }}
+                title="Strikethrough (Ctrl/Cmd + Shift + X)"
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+              >
+                <Strikethrough className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {/* Curated 2-Font Toggle: Editorial Serif vs Clean Sans */}
+            {/* 3-Font Toggle: Editorial Serif, Clean Sans, Comic (Bangers) */}
             <div className="inline-flex items-center rounded-lg border border-border/80 bg-card/80 p-0.5 text-[11px]">
               <button
                 type="button"
                 onClick={() => switchFont('serif')}
                 className={cn(
-                  'rounded-md px-2.5 py-0.5 font-serif transition-all cursor-pointer',
+                  'rounded-md px-2 py-0.5 font-serif transition-all cursor-pointer',
                   font === 'serif'
                     ? 'bg-secondary text-foreground shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -337,13 +434,25 @@ export function ScratchbookPage() {
                 type="button"
                 onClick={() => switchFont('sans')}
                 className={cn(
-                  'rounded-md px-2.5 py-0.5 font-sans transition-all cursor-pointer',
+                  'rounded-md px-2 py-0.5 font-sans transition-all cursor-pointer',
                   font === 'sans'
                     ? 'bg-secondary text-foreground shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 Sans
+              </button>
+              <button
+                type="button"
+                onClick={() => switchFont('comic')}
+                className={cn(
+                  'rounded-md px-2 py-0.5 font-[family-name:var(--font-comic)] tracking-[0.06em] transition-all cursor-pointer',
+                  font === 'comic'
+                    ? 'bg-secondary text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                Comic
               </button>
             </div>
 
@@ -373,31 +482,44 @@ export function ScratchbookPage() {
           </div>
         </div>
 
-        {/* Centered Editorial Writing Area */}
+        {/* Centered Rich Writing Canvas */}
         <div className="flex-1 overflow-y-auto px-6 pb-16 pt-4 md:px-12 md:pt-8">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeNote?.id ?? 'empty'}
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="mx-auto flex h-full max-w-[65ch] flex-col"
-            >
-              <textarea
-                value={draft}
-                onChange={(e) => handleContentChange(e.target.value)}
-                onPaste={handlePaste}
-                placeholder="Write a thought, an idea, or something to remember..."
+          <div className="relative mx-auto flex h-full max-w-[65ch] flex-col">
+            {!plainText && (
+              <span
+                aria-hidden="true"
                 className={cn(
-                  'min-h-[65vh] w-full flex-1 resize-none bg-transparent text-foreground placeholder:text-muted-foreground/45 focus:outline-none',
+                  'pointer-events-none absolute left-0 top-0 text-muted-foreground/45 select-none',
                   font === 'serif'
-                    ? 'font-serif text-[19px] leading-[1.82] tracking-[-0.005em]'
-                    : 'font-sans text-[15.5px] leading-[1.78] tracking-[-0.01em]',
+                    ? 'font-serif text-[19px] leading-[1.82]'
+                    : font === 'comic'
+                      ? 'font-[family-name:var(--font-comic)] text-[22px] leading-[1.7] tracking-[0.05em]'
+                      : 'font-sans text-[15.5px] leading-[1.78]',
                 )}
-              />
-            </motion.div>
-          </AnimatePresence>
+              >
+                Write a thought, an idea, or something to remember...
+              </span>
+            )}
+            <div
+              ref={editorRef}
+              contentEditable
+              suppressContentEditableWarning
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Scratchbook note editor"
+              onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              className={cn(
+                'min-h-[65vh] w-full flex-1 bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
+                font === 'serif'
+                  ? 'font-serif text-[19px] leading-[1.82] tracking-[-0.005em]'
+                  : font === 'comic'
+                    ? 'font-[family-name:var(--font-comic)] text-[22px] leading-[1.7] tracking-[0.05em]'
+                    : 'font-sans text-[15.5px] leading-[1.78] tracking-[-0.01em]',
+              )}
+            />
+          </div>
         </div>
 
         {/* Quiet status bar */}
@@ -407,7 +529,9 @@ export function ScratchbookPage() {
             isTyping ? 'opacity-20' : 'opacity-100',
           )}
         >
-          <span>{wordCount} {wordCount === 1 ? 'word' : 'words'}</span>
+          <span>
+            {wordCount} {wordCount === 1 ? 'word' : 'words'} · Ctrl/Cmd+B/I/U
+          </span>
           <span>{saveState === 'saving' ? 'Saving...' : 'Saved'}</span>
         </div>
       </div>

@@ -3,6 +3,8 @@ import { ArrowRight, Calendar, CheckCircle2, Plus, RefreshCw } from 'lucide-reac
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
+import { usePreferences } from '@/components/settings/PreferencesProvider';
+import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { Badge } from '@/components/ui/badge';
 import { CoverArtSurface } from '@/components/shared/CoverArt';
 import {
@@ -50,7 +52,10 @@ interface HomePageProps {
 export function HomePage({ onNavigate }: HomePageProps) {
   const { tasks, stages, habits, habitLogs, milestones, events, saveTask, setHabitLogCount } =
     useWorkspace();
+  const { preferences, activeSpace } = usePreferences();
+  const { triggerFeedback } = useFeedbackBurst();
   const [quoteIdx, setQuoteIdx] = useState(() => Math.floor(Math.random() * QUOTES.length));
+  const displayName = preferences.userName.trim() || 'there';
 
   const today = todayISO();
   const tomorrow = getTomorrowISO();
@@ -84,14 +89,21 @@ export function HomePage({ onNavigate }: HomePageProps) {
       stageId: completedStage.id,
       updatedAt: new Date().toISOString(),
     });
+    triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task completed!' });
     toast.success(`Completed "${task.title}"`);
   };
 
-  const logHabitToday = async (habitId: string, title: string) => {
+  const logHabitToday = async (habitId: string, title: string, polarity: 'good' | 'bad') => {
     const current =
       habitLogs.find((l) => l.habitId === habitId && l.date === today)?.count ?? 0;
     await setHabitLogCount(habitId, today, current + 1);
-    toast.success(`Logged "${title}"`);
+    if (polarity === 'good') {
+      triggerFeedback({ kind: 'celebrate', color: '#14532d', label: 'Habit logged!' });
+      toast.success(`Logged "${title}"`);
+    } else {
+      triggerFeedback({ kind: 'notice', color: '#991b1b', label: 'Take notice' });
+      toast.warning(`Recorded "${title}"`);
+    }
   };
 
   return (
@@ -102,9 +114,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
               {formattedToday}
+              {preferences.workProfileEnabled
+                ? ` · ${activeSpace === 'work' ? 'Work Space' : 'Personal Space'}`
+                : ''}
             </p>
             <h1 className="font-display mt-1 text-3xl font-extrabold tracking-[-0.03em] text-foreground sm:text-[34px]">
-              {getGreeting()}, Surya
+              {getGreeting()}, {displayName}
             </h1>
           </div>
           <span className="text-xs font-semibold text-muted-foreground">
@@ -173,7 +188,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
             ) : (
               <div className="divide-y divide-border/70 border-t border-border/70">
                 {displayTodayTasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div
+                    key={t.id}
+                    className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
+                  >
                     <button
                       type="button"
                       onClick={() => completeTask(t)}
@@ -214,7 +232,10 @@ export function HomePage({ onNavigate }: HomePageProps) {
             ) : (
               <div className="divide-y divide-border/70 border-t border-border/70">
                 {tomorrowTasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between gap-3 py-2.5">
+                  <div
+                    key={t.id}
+                    className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
+                  >
                     <button
                       type="button"
                       onClick={() => completeTask(t)}
@@ -262,7 +283,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
         {habits.length === 0 ? (
           <p className="py-2 text-xs text-muted-foreground">No habits tracked yet.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-x-8 divide-y divide-border/70 border-t border-border/70 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-8 gap-y-1 border-t border-border/70 pt-2 md:grid-cols-2">
             {habits.slice(0, 6).map((h) => {
               const evalRes = evaluateHabit(h, habitLogs, today);
               const analytics = computeHabit14DayAnalytics(h, habitLogs, today);
@@ -270,7 +291,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 <div
                   key={h.id}
                   onClick={() => onNavigate('habits')}
-                  className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-accent/35 cursor-pointer"
+                  className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)] cursor-pointer"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <CoverArtSurface
@@ -293,7 +314,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                     whileTap={{ scale: 0.88 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      logHabitToday(h.id, h.title);
+                      logHabitToday(h.id, h.title, h.polarity);
                     }}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#14532d]/30 bg-[#14532d]/10 text-[#14532d] transition-colors hover:bg-[#14532d] hover:text-white dark:border-[#86c9a0]/30 dark:bg-[#14532d]/40 dark:text-[#bbf7d0] cursor-pointer"
                     title="Log today"
@@ -336,7 +357,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
           {activeMilestones.length === 0 ? (
             <p className="py-2 text-xs text-muted-foreground">No active milestones yet.</p>
           ) : (
-            <div className="divide-y divide-border/70 border-t border-border/70">
+            <div className="space-y-1 border-t border-border/70 pt-2">
               {activeMilestones.map((m) => {
                 const linked = tasks.filter((t) => t.milestoneId === m.id);
                 const done = linked.filter((t) => completedStageIds.has(t.stageId)).length;
@@ -347,7 +368,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   <div
                     key={m.id}
                     onClick={() => onNavigate('milestones')}
-                    className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-accent/35 cursor-pointer"
+                    className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)] cursor-pointer"
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <CoverArtSurface
@@ -398,12 +419,12 @@ export function HomePage({ onNavigate }: HomePageProps) {
           {upcomingEvents.length === 0 ? (
             <p className="py-2 text-xs text-muted-foreground">No upcoming events.</p>
           ) : (
-            <div className="divide-y divide-border/70 border-t border-border/70">
+            <div className="space-y-1 border-t border-border/70 pt-2">
               {upcomingEvents.slice(0, 5).map(({ event, nextDate, countdownLabel, daysUntil }) => (
                 <div
                   key={event.id}
                   onClick={() => onNavigate('events')}
-                  className="flex items-center justify-between gap-3 py-3 transition-colors hover:bg-accent/35 cursor-pointer"
+                  className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)] cursor-pointer"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
                     <CoverArtSurface

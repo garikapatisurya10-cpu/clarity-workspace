@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Moon, PanelLeftClose, PanelLeftOpen, PanelTop, Settings, Sun } from 'lucide-react';
+import { Briefcase, Moon, PanelLeftClose, PanelLeftOpen, PanelTop, Settings, Sun, User } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { AppSection } from '@/types/models';
 import { useTheme } from '@/components/theme/ThemeProvider';
+import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { ClarityBrand } from '@/components/brand/ClarityLogo';
 import {
@@ -52,6 +53,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { resolvedTheme, setTheme } = useTheme();
+  const { preferences, activeSpace, setActiveSpace } = usePreferences();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -118,6 +120,52 @@ export function AppShell({
           </button>
         </div>
 
+        {/* Personal / Work Isolated Workspace Switcher */}
+        {preferences.workProfileEnabled && (
+          <div className={cn('px-2.5 pb-1', collapsed && 'px-2')}>
+            {collapsed ? (
+              <button
+                type="button"
+                onClick={() => setActiveSpace(activeSpace === 'personal' ? 'work' : 'personal')}
+                title={`Space: ${activeSpace === 'work' ? 'Work' : 'Personal'} (click to switch)`}
+                className="flex w-full items-center justify-center rounded-xl border border-border bg-card py-2 text-foreground shadow-2xs transition-colors hover:bg-accent cursor-pointer"
+              >
+                {activeSpace === 'work' ? (
+                  <Briefcase className="h-3.5 w-3.5" />
+                ) : (
+                  <User className="h-3.5 w-3.5" />
+                )}
+              </button>
+            ) : (
+              <div className="grid grid-cols-2 gap-1 rounded-xl border border-border/80 bg-black/5 p-0.5 dark:bg-white/6">
+                {(['personal', 'work'] as const).map((space) => {
+                  const isSelected = activeSpace === space;
+                  return (
+                    <button
+                      key={space}
+                      type="button"
+                      onClick={() => setActiveSpace(space)}
+                      className={cn(
+                        'inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-bold transition-all cursor-pointer',
+                        isSelected
+                          ? 'bg-card text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {space === 'work' ? (
+                        <Briefcase className="h-3 w-3" />
+                      ) : (
+                        <User className="h-3 w-3" />
+                      )}
+                      <span className="capitalize">{space}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         <nav className="flex-1 space-y-1 px-2.5 py-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -162,21 +210,23 @@ export function AppShell({
         </nav>
 
         <div className="space-y-1 border-t border-border/80 p-2.5">
-          <button
-            type="button"
-            onClick={onToggleMenuBarPreview}
-            title={collapsed ? 'Menu Bar Widget' : undefined}
-            className={cn(
-              'flex w-full items-center rounded-xl text-xs font-semibold transition-colors cursor-pointer',
-              collapsed ? 'justify-center py-2' : 'gap-2.5 px-3 py-2',
-              menuBarPreviewOpen
-                ? 'bg-black/8 text-foreground dark:bg-white/12'
-                : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
-            )}
-          >
-            <PanelTop className="h-4 w-4 shrink-0" />
-            {!collapsed && <span className="truncate">Menu Bar Widget</span>}
-          </button>
+          {preferences.menuBarWidgetEnabled && (
+            <button
+              type="button"
+              onClick={onToggleMenuBarPreview}
+              title={collapsed ? 'Menu Bar Widget' : undefined}
+              className={cn(
+                'flex w-full items-center rounded-xl text-xs font-semibold transition-colors cursor-pointer',
+                collapsed ? 'justify-center py-2' : 'gap-2.5 px-3 py-2',
+                menuBarPreviewOpen
+                  ? 'bg-black/8 text-foreground dark:bg-white/12'
+                  : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+              )}
+            >
+              <PanelTop className="h-4 w-4 shrink-0" />
+              {!collapsed && <span className="truncate">Menu Bar Widget</span>}
+            </button>
+          )}
 
           <div
             className={cn(
@@ -223,12 +273,31 @@ export function AppShell({
       {/* Mobile Top Bar */}
       <header
         className={cn(
-          'pt-safe flex items-center justify-between border-b border-border px-4 py-2.5 backdrop-blur-md transition-colors duration-300 md:hidden',
+          'pt-safe flex items-center justify-between gap-2 border-b border-border px-4 py-2.5 backdrop-blur-md transition-colors duration-300 md:hidden',
           activeTheme.sidebarBgClass,
         )}
       >
         <ClarityBrand size="sm" section={activeSection} />
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
+          {preferences.workProfileEnabled && (
+            <div className="inline-flex items-center rounded-lg border border-border bg-card/80 p-0.5 text-[10.5px] font-bold">
+              {(['personal', 'work'] as const).map((space) => (
+                <button
+                  key={space}
+                  type="button"
+                  onClick={() => setActiveSpace(space)}
+                  className={cn(
+                    'rounded-md px-2 py-0.5 capitalize transition-all cursor-pointer',
+                    activeSpace === space
+                      ? 'bg-primary text-primary-foreground shadow-2xs'
+                      : 'text-muted-foreground',
+                  )}
+                >
+                  {space}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleLightDark}

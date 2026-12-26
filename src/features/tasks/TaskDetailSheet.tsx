@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
+import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { useWorkspace } from '@/data/DataProvider';
 import { createId, cn } from '@/lib/utils';
 import type { Task } from '@/types/models';
@@ -37,6 +38,7 @@ interface TaskDetailSheetProps {
 
 export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
   const { stages, milestones, saveTask, deleteTask } = useWorkspace();
+  const { triggerFeedback } = useFeedbackBurst();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -75,6 +77,9 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
     if (!nextStage) return;
     setStageId(nextStage.id);
     await persist({ stageId: nextStage.id });
+    if (!isDone) {
+      triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task completed!' });
+    }
     toast.success(isDone ? `Moved to ${nextStage.name}` : `Completed "${title || task.title}"`);
   };
 

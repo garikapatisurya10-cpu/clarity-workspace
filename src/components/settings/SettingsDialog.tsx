@@ -1,16 +1,21 @@
-import React, { useRef } from 'react';
-import { Download, FileSpreadsheet, Monitor, Moon, Sun, Upload } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { AlertTriangle, Briefcase, Download, FileSpreadsheet, Monitor, Moon, PanelTop, Sun, Upload, User } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { useTheme, type ThemeMode } from '@/components/theme/ThemeProvider';
+import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { useWorkspace } from '@/data/DataProvider';
+import { workRepository } from '@/data/indexedDbRepository';
 import { exportBackupAsJson, exportTasksAsCsv } from '@/lib/exportUtils';
 import type { BackupPayload } from '@/types/models';
 import { cn } from '@/lib/utils';
@@ -22,19 +27,52 @@ interface SettingsDialogProps {
 
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const { theme, setTheme } = useTheme();
+  const { preferences, updatePreferences, activeSpace } = usePreferences();
   const { exportAll, importAll } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [confirmDisableWork, setConfirmDisableWork] = useState(false);
+
+  const handleToggleWorkProfile = async (checked: boolean) => {
+    if (checked) {
+      updatePreferences({ workProfileEnabled: true });
+      toast.success('Work profile enabled');
+      return;
+    }
+    setConfirmDisableWork(true);
+  };
+
+  const handleConfirmDisableWork = async () => {
+    await workRepository.importAll({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      stages: [],
+      tasks: [],
+      habits: [],
+      habitLogs: [],
+      milestones: [],
+      events: [],
+      scratchNotes: [],
+    });
+    try {
+      localStorage.removeItem('clarity-time-pad-work');
+    } catch {
+      // ignore
+    }
+    updatePreferences({ workProfileEnabled: false });
+    setConfirmDisableWork(false);
+    toast.success('Work profile disabled and Work data cleared');
+  };
 
   const handleExportJson = async () => {
     const payload = await exportAll();
     exportBackupAsJson(payload);
-    toast.success('Full JSON backup downloaded');
+    toast.success(`Full ${activeSpace} JSON backup downloaded`);
   };
 
   const handleExportCsv = async () => {
     const payload = await exportAll();
     exportTasksAsCsv(payload);
-    toast.success('Tasks exported to CSV (Excel-ready)');
+    toast.success(`${activeSpace === 'work' ? 'Work' : 'Personal'} tasks exported to CSV`);
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -47,7 +85,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
         throw new Error('Invalid backup format');
       }
       await importAll(parsed);
-      toast.success('Workspace restored from backup');
+      toast.success(`Restored into ${activeSpace} workspace`);
       onOpenChange(false);
     } catch {
       toast.error('Could not import file. Please select a valid Clarity JSON backup.');
@@ -67,13 +105,68 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Appearance and local data portability.</DialogDescription>
+          <DialogDescription>
+            Personalization, workspaces, appearance, and local backups.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
+          {/* Profile & Workspace Preferences */}
+          <div className="space-y-3.5">
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <User className="h-3.5 w-3.5" />
+                Display name
+              </label>
+              <Input
+                value={preferences.userName}
+                onChange={(e) => updatePreferences({ userName: e.target.value })}
+                placeholder="Your name"
+                className="h-9 rounded-xl"
+              />
+            </div>
+
+            <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-muted/25">
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Briefcase className="h-3.5 w-3.5 text-muted-foreground" />
+                    Work profile
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Separate isolated Work &amp; Personal spaces
+                  </p>
+                </div>
+                <Switch
+                  checked={preferences.workProfileEnabled}
+                  onCheckedChange={handleToggleWorkProfile}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <PanelTop className="h-3.5 w-3.5 text-muted-foreground" />
+                    Menu Bar widget
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Show Menu Bar quick widget button in sidebar
+                  </p>
+                </div>
+                <Switch
+                  checked={preferences.menuBarWidgetEnabled}
+                  onCheckedChange={(checked) => {
+                    updatePreferences({ menuBarWidgetEnabled: checked });
+                    toast.success(checked ? 'Menu Bar widget enabled' : 'Menu Bar widget hidden');
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
           {/* Theme */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">Appearance</label>
+          <div className="space-y-2 border-t border-border pt-4">
+            <label className="text-xs font-semibold text-muted-foreground">Appearance</label>
             <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-muted/50 p-1">
               {themes.map((t) => (
                 <button
@@ -81,7 +174,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                   type="button"
                   onClick={() => setTheme(t.value)}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer',
+                    'flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer',
                     theme === t.value
                       ? 'bg-card text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
@@ -97,10 +190,12 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
           {/* Local Data & Backup */}
           <div className="space-y-2.5 border-t border-border pt-4">
             <div>
-              <p className="text-xs font-medium text-foreground">Local Storage &amp; Backup</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Your data is stored privately on this device (IndexedDB). Export a backup anytime
-                or open tasks in Excel.
+              <p className="text-xs font-semibold text-foreground">
+                Local Storage &amp; Backup ({activeSpace === 'work' ? 'Work' : 'Personal'})
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Each workspace is stored privately on this device. Export or restore the active
+                workspace anytime.
               </p>
             </div>
 
@@ -132,6 +227,39 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
           </div>
         </div>
       </DialogContent>
+
+      {/* Confirmation Dialog when Disabling Work Profile */}
+      <Dialog open={confirmDisableWork} onOpenChange={setConfirmDisableWork}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              Disable Work Profile?
+            </DialogTitle>
+            <DialogDescription>
+              All tasks, habits, milestones, events, time notes, and scratchbook notes saved in
+              your <strong>Work</strong> profile will be permanently deleted from this device. Your
+              Personal workspace will remain untouched.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmDisableWork(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleConfirmDisableWork}
+            >
+              Delete Work Data
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

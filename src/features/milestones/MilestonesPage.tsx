@@ -101,19 +101,24 @@ export function MilestonesPage() {
                   }
                 }}
                 className={cn(
-                  'group flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-2xs transition-all duration-150 hover:-translate-y-[1px] hover:border-ring/70 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer',
+                  'group flex flex-col justify-between overflow-hidden rounded-2xl border border-border bg-card shadow-2xs transition-all duration-200 hover:-translate-y-[2px] hover:border-ring/60 hover:shadow-md hover:ring-1 hover:ring-foreground/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer',
                   m.completed && 'opacity-75',
                 )}
               >
-                <CoverArtSurface
-                  coverId={m.coverId}
-                  fallbackSeed={m.id}
-                  className="h-16 w-full"
-                />
-                <div className="flex flex-1 flex-col justify-between p-5">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2.5">
+                {/* Purposeful Atmospheric Hero Cover Banner with Countdown, Target Date & Complete Toggle */}
+                <div className="relative h-24 w-full overflow-hidden">
+                  <CoverArtSurface
+                    coverId={m.coverId}
+                    fallbackSeed={m.id}
+                    className="h-full w-full"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/10" />
+                  <div className="absolute inset-0 flex flex-col justify-between p-3.5 text-white">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/30 px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md">
+                        <Calendar className="h-3 w-3 opacity-85" />
+                        {formatShortDate(m.targetDate)}
+                      </span>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -121,44 +126,49 @@ export function MilestonesPage() {
                           toggleCompleted(m);
                         }}
                         className={cn(
-                          'mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer',
+                          'flex h-7 w-7 items-center justify-center rounded-full border backdrop-blur-md transition-all cursor-pointer',
                           m.completed
-                            ? 'border-emerald-500 bg-emerald-500 text-white'
-                            : 'border-muted-foreground/45 hover:border-foreground',
+                            ? 'border-emerald-400 bg-emerald-500 text-white'
+                            : 'border-white/40 bg-black/25 text-white/80 hover:bg-white/25 hover:text-white',
                         )}
                         title={m.completed ? 'Mark active' : 'Mark achieved'}
                       >
-                        {m.completed && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        <CheckCircle2 className="h-4 w-4" />
                       </button>
-                      <div>
-                        <h3
-                          className={cn(
-                            'font-display text-[15px] font-bold tracking-[-0.01em] text-foreground',
-                            m.completed && 'line-through text-muted-foreground',
-                          )}
-                        >
-                          {m.title}
-                        </h3>
-                        <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
-                            {formatShortDate(m.targetDate)}
-                          </span>
-                          <span>·</span>
-                          <Badge
-                            variant={
-                              m.completed
-                                ? 'success'
-                                : countdown.days < 0
-                                  ? 'warning'
-                                  : 'outline'
-                            }
-                          >
-                            {m.completed ? 'Achieved' : countdown.label}
-                          </Badge>
-                        </div>
-                      </div>
                     </div>
+
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-display text-lg font-extrabold tracking-tight text-white drop-shadow-xs">
+                        {m.completed
+                          ? 'Achieved'
+                          : countdown.days === 0
+                            ? 'Due Today'
+                            : countdown.days === 1
+                              ? '1 day left'
+                              : countdown.days > 1
+                                ? `${countdown.days} days left`
+                                : `${Math.abs(countdown.days)} days past`}
+                      </span>
+                      {linkedTasks.length > 0 && (
+                        <span className="rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white backdrop-blur-md">
+                          {pct}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between p-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3
+                      className={cn(
+                        'font-display text-[16px] font-bold tracking-[-0.015em] text-foreground',
+                        m.completed && 'line-through text-muted-foreground',
+                      )}
+                    >
+                      {m.title}
+                    </h3>
 
                     <button
                       type="button"
@@ -167,7 +177,7 @@ export function MilestonesPage() {
                         setEditing(m);
                         setDialogOpen(true);
                       }}
-                      className="rounded-lg p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 cursor-pointer"
+                      className="rounded-lg p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 cursor-pointer"
                       title="Edit milestone"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -175,7 +185,7 @@ export function MilestonesPage() {
                   </div>
 
                   {m.description && (
-                    <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                       {m.description}
                     </p>
                   )}

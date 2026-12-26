@@ -3,6 +3,7 @@ import { parseTimeConversion } from '../timeConversion';
 import { computeHabit14DayAnalytics, evaluateHabit } from '../habits';
 import { getNextOccurrenceISO, resolveEvents } from '../events';
 import { COVER_ART_PRESETS, getCoverArt, getRandomCoverId } from '../coverArt';
+import { extractPlainText, sanitizeNoteHtml } from '../sanitizeHtml';
 import type { CalendarEvent, Habit, HabitLog } from '@/types/models';
 
 describe('parseTimeConversion', () => {
@@ -143,5 +144,12 @@ describe('coverArt presets', () => {
     const id = getRandomCoverId();
     expect(COVER_ART_PRESETS.some((p) => p.id === id)).toBe(true);
     expect(getCoverArt(undefined, 'seed-1').id).toBe(getCoverArt(undefined, 'seed-1').id);
+  });
+});
+
+describe('sanitizeNoteHtml', () => {
+  it('strips unsafe tags/scripts cleanly in non-DOM fallback', () => {
+    expect(sanitizeNoteHtml('<script>alert(1)</script>Hello')).toContain('Hello');
+    expect(extractPlainText('<b>Bold</b> and <i>Italic</i>')).toBe('Bold and Italic');
   });
 });
