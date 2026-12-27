@@ -22,12 +22,9 @@ fn now_ms() -> u64 {
 
 #[cfg(target_os = "macos")]
 mod macos_panel {
-    use std::ffi::CStr;
-    use std::sync::OnceLock;
-
     use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-    use objc2::{msg_send, ClassType};
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::{define_class, msg_send, ClassType, MainThreadOnly};
     use objc2_app_kit::{
         NSColor, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
     };
@@ -36,37 +33,24 @@ mod macos_panel {
 
     const POPUP_MENU_WINDOW_LEVEL: isize = 101; // kCGPopUpMenuWindowLevel
 
-    unsafe extern "C-unwind" fn can_become_key_window(_this: &AnyObject, _sel: Sel) -> Bool {
-        Bool::YES
-    }
+    define_class!(
+        #[unsafe(super(NSPanel))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "ClarityMenuBarPanel"]
+        struct ClarityMenuBarPanel;
 
-    unsafe extern "C-unwind" fn can_become_main_window(_this: &AnyObject, _sel: Sel) -> Bool {
-        Bool::NO
-    }
+        impl ClarityMenuBarPanel {
+            #[unsafe(method(canBecomeKeyWindow))]
+            fn can_become_key_window(&self) -> bool {
+                true
+            }
 
-    fn get_panel_class() -> &'static AnyClass {
-        static PANEL_CLS: OnceLock<&'static AnyClass> = OnceLock::new();
-        PANEL_CLS.get_or_init(|| {
-            let name = CStr::from_bytes_with_nul(b"ClarityMenuBarPanel\0").unwrap();
-            if let Some(existing) = AnyClass::get(name) {
-                return existing;
+            #[unsafe(method(canBecomeMainWindow))]
+            fn can_become_main_window(&self) -> bool {
+                false
             }
-            let superclass = NSPanel::class();
-            let mut builder = ClassBuilder::new(name, superclass)
-                .expect("failed to register ClarityMenuBarPanel");
-            unsafe {
-                builder.add_method(
-                    objc2::sel!(canBecomeKeyWindow),
-                    can_become_key_window as unsafe extern "C-unwind" fn(&AnyObject, Sel) -> Bool,
-                );
-                builder.add_method(
-                    objc2::sel!(canBecomeMainWindow),
-                    can_become_main_window as unsafe extern "C-unwind" fn(&AnyObject, Sel) -> Bool,
-                );
-            }
-            builder.register()
-        })
-    }
+        }
+    );
 
     pub fn configure_menubar_panel(win: &WebviewWindow) {
         let Ok(raw_ns_win) = win.ns_window() else {
@@ -75,7 +59,7 @@ mod macos_panel {
 
         unsafe {
             let obj_ptr = raw_ns_win as *mut AnyObject;
-            let panel_cls = get_panel_class();
+            let panel_cls = ClarityMenuBarPanel::class();
             objc2::ffi::object_setClass(obj_ptr.cast(), (panel_cls as *const AnyClass).cast());
 
             let panel: &NSPanel = &*(raw_ns_win as *const NSPanel);
