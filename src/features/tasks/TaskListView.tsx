@@ -5,7 +5,6 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
-  Flag,
   ListChecks,
   SlidersHorizontal,
   Trash2,
@@ -29,6 +28,7 @@ import {
 import { cn, formatShortDate, todayISO } from '@/lib/utils';
 import type { Task } from '@/types/models';
 import { getStageDotClass } from './stageColors';
+import { TaskContextMenu } from './TaskContextMenu';
 
 type DueFilter = 'all' | 'overdue' | 'today' | 'upcoming' | 'none';
 type SortBy = 'dueDate' | 'manual' | 'stage' | 'milestone';
@@ -48,7 +48,7 @@ interface TaskListViewProps {
 }
 
 export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
-  const { stages, milestones, saveTask, saveTasks, deleteTask } = useWorkspace();
+  const { stages, milestones, events, saveTask, saveTasks, deleteTask } = useWorkspace();
   const { triggerFeedback } = useFeedbackBurst();
 
   const [stageFilter, setStageFilter] = useState<string>('all');
@@ -62,6 +62,7 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
 
   const stageMap = useMemo(() => new Map(stages.map((s) => [s.id, s])), [stages]);
   const milestoneMap = useMemo(() => new Map(milestones.map((m) => [m.id, m])), [milestones]);
+  const eventMap = useMemo(() => new Map(events.map((e) => [e.id, e])), [events]);
   const completedStage = stages.find((s) => s.isCompleted) ?? stages[stages.length - 1];
   const defaultOpenStage = stages.find((s) => !s.isCompleted) ?? stages[0];
   const today = todayISO();
@@ -313,24 +314,26 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
     const stage = stageMap.get(task.stageId);
     const isDone = stage?.isCompleted ?? false;
     const milestone = task.milestoneId ? milestoneMap.get(task.milestoneId) : null;
+    const linkedEventId = task.eventId ?? milestone?.eventId ?? null;
+    const linkedEvent = linkedEventId ? eventMap.get(linkedEventId) : null;
     const subtasksDone = task.subtasks.filter((s) => s.completed).length;
     const isOverdue = !isDone && task.dueDate !== null && task.dueDate < today;
     const isChecked = selectedIds.has(task.id);
 
     return (
-      <motion.div
-        key={task.id}
-        layout="position"
-        initial={{ opacity: 0, y: -8, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, x: 18, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
-        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-        onClick={() => (selectMode ? toggleSelect(task.id) : onSelectTask(task))}
-        className={cn(
-          'group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer',
-          isChecked && 'bg-[#1e3a8a]/8 dark:bg-[#1e3a8a]/25',
-        )}
-      >
+      <TaskContextMenu key={task.id} task={task}>
+        <motion.div
+          layout="position"
+          initial={{ opacity: 0, y: -8, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, x: 18, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          onClick={() => (selectMode ? toggleSelect(task.id) : onSelectTask(task))}
+          className={cn(
+            'group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer',
+            isChecked && 'bg-[#1e3a8a]/8 dark:bg-[#1e3a8a]/25',
+          )}
+        >
         {/* Selection checkbox ONLY appears when Select mode is active — zero shift at rest */}
         {selectMode ? (
           <div onClick={(e) => e.stopPropagation()} className="flex items-center">
@@ -379,10 +382,21 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
             </span>
           )}
 
-          {milestone && (
-            <span className="hidden max-w-[130px] items-center gap-1 truncate rounded-full border border-border bg-background px-2 py-0.5 text-[11px] md:inline-flex">
-              <Flag className="h-3 w-3 shrink-0" />
-              <span className="truncate">{milestone.title}</span>
+          {(milestone || linkedEvent) && (
+            <span className="hidden max-w-[200px] items-center gap-1.5 truncate text-[11px] font-medium text-muted-foreground/85 md:inline-flex">
+              {linkedEvent && (
+                <span className="inline-flex items-center gap-1 truncate">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#854d0e]/75 dark:bg-[#e6c27a]/75" />
+                  <span className="truncate">{linkedEvent.title}</span>
+                </span>
+              )}
+              {linkedEvent && milestone && <span className="opacity-40">/</span>}
+              {milestone && (
+                <span className="inline-flex items-center gap-1 truncate">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7f1d1d]/75 dark:bg-[#fca5a5]/75" />
+                  <span className="truncate">{milestone.title}</span>
+                </span>
+              )}
             </span>
           )}
 
@@ -405,7 +419,8 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
             </span>
           )}
         </div>
-      </motion.div>
+        </motion.div>
+      </TaskContextMenu>
     );
   };
 

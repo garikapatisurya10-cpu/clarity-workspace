@@ -18,18 +18,20 @@ import { KanbanSettingsSheet } from './KanbanSettingsSheet';
 type ViewMode = 'list' | 'kanban';
 
 export function TasksPage() {
-  const { tasks, stages, saveTask } = useWorkspace();
+  const { tasks, stages, milestones, saveTask } = useWorkspace();
   const [view, setView] = useState<ViewMode>('list');
+  const [kanbanByMilestone, setKanbanByMilestone] = useState(false);
   const [quickTitle, setQuickTitle] = useState('');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [stageSettingsOpen, setStageSettingsOpen] = useState(false);
 
   const selectedTask = selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null;
 
-  const createTask = async (title: string, stageId?: string) => {
+  const createTask = async (title: string, stageId?: string, milestoneId?: string | null) => {
     const trimmed = title.trim();
     if (!trimmed) return;
     const defaultStageId = stageId ?? stages[0]?.id ?? 'stage-todo';
+    const linkedMs = milestoneId ? milestones.find((m) => m.id === milestoneId) : null;
     const now = new Date().toISOString();
     const nextTask: Task = {
       id: createId(),
@@ -39,7 +41,9 @@ export function TasksPage() {
       dueDate: null,
       stageId: defaultStageId,
       order: tasks.length,
-      milestoneId: null,
+      milestoneId: milestoneId ?? null,
+      eventId: linkedMs?.eventId ?? null,
+      completedAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -55,8 +59,8 @@ export function TasksPage() {
     setQuickTitle('');
   };
 
-  const handleQuickAddInStage = async (stageId: string) => {
-    const created = await createTask('Untitled task', stageId);
+  const handleQuickAddInStage = async (stageId: string, milestoneId?: string | null) => {
+    const created = await createTask('Untitled task', stageId, milestoneId);
     if (created) setSelectedTaskId(created.id);
   };
 
@@ -144,11 +148,44 @@ export function TasksPage() {
         {view === 'list' ? (
           <TaskListView tasks={tasks} onSelectTask={(t) => setSelectedTaskId(t.id)} />
         ) : (
-          <TaskKanbanView
-            tasks={tasks}
-            onSelectTask={(t) => setSelectedTaskId(t.id)}
-            onQuickAddInStage={handleQuickAddInStage}
-          />
+          <div className="space-y-3">
+            {milestones.length > 0 && (
+              <div className="flex items-center justify-end">
+                <div className="inline-flex items-center rounded-xl border border-border bg-card p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setKanbanByMilestone(false)}
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer',
+                      !kanbanByMilestone
+                        ? 'bg-secondary text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    Single Board
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKanbanByMilestone(true)}
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 font-semibold transition-colors cursor-pointer',
+                      kanbanByMilestone
+                        ? 'bg-secondary text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    By Milestone
+                  </button>
+                </div>
+              </div>
+            )}
+            <TaskKanbanView
+              tasks={tasks}
+              groupByMilestone={kanbanByMilestone}
+              onSelectTask={(t) => setSelectedTaskId(t.id)}
+              onQuickAddInStage={handleQuickAddInStage}
+            />
+          </div>
         )}
       </motion.div>
 

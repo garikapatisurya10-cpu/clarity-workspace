@@ -13,6 +13,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useWorkspace } from '@/data/DataProvider';
 import { createId, todayISO } from '@/lib/utils';
 import { getRandomCoverId } from '@/lib/coverArt';
@@ -22,15 +29,22 @@ import type { Milestone } from '@/types/models';
 interface MilestoneDialogProps {
   open: boolean;
   milestone: Milestone | null;
+  defaultEventId?: string | null;
   onOpenChange: (open: boolean) => void;
 }
 
-export function MilestoneDialog({ open, milestone, onOpenChange }: MilestoneDialogProps) {
-  const { saveMilestone, deleteMilestone } = useWorkspace();
+export function MilestoneDialog({
+  open,
+  milestone,
+  defaultEventId = null,
+  onOpenChange,
+}: MilestoneDialogProps) {
+  const { events, saveMilestone, deleteMilestone } = useWorkspace();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [targetDate, setTargetDate] = useState(todayISO());
+  const [eventId, setEventId] = useState('');
   const [coverId, setCoverId] = useState<string>(() => getRandomCoverId());
 
   useEffect(() => {
@@ -38,14 +52,16 @@ export function MilestoneDialog({ open, milestone, onOpenChange }: MilestoneDial
       setTitle(milestone.title);
       setDescription(milestone.description);
       setTargetDate(milestone.targetDate);
+      setEventId(milestone.eventId ?? '');
       setCoverId(milestone.coverId ?? getRandomCoverId());
     } else {
       setTitle('');
       setDescription('');
       setTargetDate(todayISO());
+      setEventId(defaultEventId ?? '');
       setCoverId(getRandomCoverId());
     }
-  }, [milestone, open]);
+  }, [milestone, defaultEventId, open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,7 +74,10 @@ export function MilestoneDialog({ open, milestone, onOpenChange }: MilestoneDial
       description: description.trim(),
       targetDate,
       completed: milestone?.completed ?? false,
+      eventId: eventId || null,
       coverId,
+      journalHtml: milestone?.journalHtml,
+      journalUpdatedAt: milestone?.journalUpdatedAt,
       createdAt: milestone?.createdAt ?? new Date().toISOString(),
     });
     toast.success(milestone ? 'Milestone updated' : 'Milestone created');
@@ -93,14 +112,38 @@ export function MilestoneDialog({ open, milestone, onOpenChange }: MilestoneDial
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">Target date</label>
-            <DatePicker
-              value={targetDate}
-              onChange={(next) => next && setTargetDate(next)}
-              clearable={false}
-              placeholder="Select target date"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">Target date</label>
+              <DatePicker
+                value={targetDate}
+                onChange={(next) => next && setTargetDate(next)}
+                clearable={false}
+                placeholder="Select target date"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">
+                Parent event (optional)
+              </label>
+              <Select
+                value={eventId || '__none__'}
+                onValueChange={(val) => setEventId(val === '__none__' ? '' : val)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None</SelectItem>
+                  {events.map((ev) => (
+                    <SelectItem key={ev.id} value={ev.id}>
+                      {ev.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           <CoverArtPicker value={coverId} onChange={setCoverId} />

@@ -31,6 +31,15 @@ class ClarityDatabase extends Dexie {
       events: 'id, date, recurrence',
       scratchNotes: 'id, pinned, updatedAt',
     });
+    this.version(2).stores({
+      stages: 'id, order',
+      tasks: 'id, stageId, milestoneId, eventId, dueDate, order',
+      habits: 'id, polarity, milestoneId, eventId',
+      habitLogs: 'id, habitId, date, [habitId+date]',
+      milestones: 'id, eventId, targetDate, completed',
+      events: 'id, date, recurrence',
+      scratchNotes: 'id, pinned, updatedAt',
+    });
   }
 }
 
@@ -142,7 +151,16 @@ export class IndexedDBRepository implements DataRepository {
   }
 
   async deleteEvent(id: string): Promise<void> {
-    await this.db.events.delete(id);
+    await this.db.transaction(
+      'rw',
+      [this.db.events, this.db.milestones, this.db.tasks, this.db.habits],
+      async () => {
+        await this.db.milestones.where('eventId').equals(id).modify({ eventId: null });
+        await this.db.tasks.where('eventId').equals(id).modify({ eventId: null });
+        await this.db.habits.where('eventId').equals(id).modify({ eventId: null });
+        await this.db.events.delete(id);
+      },
+    );
   }
 
   async listScratchNotes(): Promise<ScratchNote[]> {

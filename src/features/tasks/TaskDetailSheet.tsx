@@ -37,7 +37,7 @@ interface TaskDetailSheetProps {
 }
 
 export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
-  const { stages, milestones, saveTask, deleteTask } = useWorkspace();
+  const { stages, milestones, events, saveTask, deleteTask } = useWorkspace();
   const { triggerFeedback } = useFeedbackBurst();
 
   const [title, setTitle] = useState('');
@@ -45,6 +45,7 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
   const [dueDate, setDueDate] = useState('');
   const [stageId, setStageId] = useState('');
   const [milestoneId, setMilestoneId] = useState('');
+  const [eventId, setEventId] = useState('');
   const [newSubtask, setNewSubtask] = useState('');
 
   useEffect(() => {
@@ -54,6 +55,7 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
     setDueDate(task.dueDate ?? '');
     setStageId(task.stageId);
     setMilestoneId(task.milestoneId ?? '');
+    setEventId(task.eventId ?? '');
     setNewSubtask('');
   }, [task]);
 
@@ -256,7 +258,10 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
                 onValueChange={(val) => {
                   const next = val === '__none__' ? '' : val;
                   setMilestoneId(next);
-                  persist({ milestoneId: next || null });
+                  const linkedMs = milestones.find((m) => m.id === next);
+                  const nextEvent = linkedMs?.eventId ?? (eventId || null);
+                  if (linkedMs?.eventId) setEventId(linkedMs.eventId);
+                  persist({ milestoneId: next || null, eventId: nextEvent });
                 }}
               >
                 <SelectTrigger className="w-48">
@@ -267,6 +272,34 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
                   {milestones.map((m) => (
                     <SelectItem key={m.id} value={m.id}>
                       {m.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Event */}
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
+              <label className="flex items-center gap-2.5 text-xs font-semibold text-muted-foreground">
+                <Calendar className="h-4 w-4 shrink-0 text-muted-foreground/80" />
+                Event
+              </label>
+              <Select
+                value={eventId || '__none__'}
+                onValueChange={(val) => {
+                  const next = val === '__none__' ? '' : val;
+                  setEventId(next);
+                  persist({ eventId: next || null });
+                }}
+              >
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None</SelectItem>
+                  {events.map((ev) => (
+                    <SelectItem key={ev.id} value={ev.id}>
+                      {ev.title}
                     </SelectItem>
                   ))}
                 </SelectContent>

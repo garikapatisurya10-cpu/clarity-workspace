@@ -1,4 +1,4 @@
-import { Check, Flag, Minus, Plus } from 'lucide-react';
+import { Check, Minus, Plus } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -12,11 +12,18 @@ import type { Habit } from '@/types/models';
 interface HabitCardProps {
   habit: Habit;
   milestoneTitle?: string;
+  eventTitle?: string;
   onOpenDetails: () => void;
 }
 
-export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardProps) {
-  const { habitLogs, setHabitLogCount } = useWorkspace();
+export function HabitCard({ habit, milestoneTitle, eventTitle, onOpenDetails }: HabitCardProps) {
+  const { habitLogs, milestones, events, setHabitLogCount } = useWorkspace();
+  const resolvedMilestoneTitle =
+    milestoneTitle ?? (habit.milestoneId ? milestones.find((m) => m.id === habit.milestoneId)?.title : undefined);
+  const resolvedEventId =
+    habit.eventId ?? (habit.milestoneId ? milestones.find((m) => m.id === habit.milestoneId)?.eventId : undefined);
+  const resolvedEventTitle =
+    eventTitle ?? (resolvedEventId ? events.find((e) => e.id === resolvedEventId)?.title : undefined);
   const { triggerFeedback } = useFeedbackBurst();
   const today = todayISO();
   const days = getLastNDays(7, today);
@@ -147,10 +154,23 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
               <span className="whitespace-nowrap font-semibold tabular-nums text-foreground/75">
                 {analytics14.consistencyPct}% (14d)
               </span>
-              {milestoneTitle && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-violet-700 dark:text-violet-300">
-                  <Flag className="h-2.5 w-2.5" />
-                  {milestoneTitle}
+              {(resolvedEventTitle || resolvedMilestoneTitle) && (
+                <span className="inline-flex max-w-[200px] items-center gap-1 truncate text-[11px] font-medium text-muted-foreground/85">
+                  {resolvedEventTitle && (
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#854d0e]/75 dark:bg-[#e6c27a]/75" />
+                      <span className="truncate">{resolvedEventTitle}</span>
+                    </span>
+                  )}
+                  {resolvedEventTitle && resolvedMilestoneTitle && (
+                    <span className="opacity-40">/</span>
+                  )}
+                  {resolvedMilestoneTitle && (
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7f1d1d]/75 dark:bg-[#fca5a5]/75" />
+                      <span className="truncate">{resolvedMilestoneTitle}</span>
+                    </span>
+                  )}
                 </span>
               )}
             </div>

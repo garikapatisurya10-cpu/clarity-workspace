@@ -28,11 +28,19 @@ import type { Habit, HabitFrequencyUnit, HabitPolarity } from '@/types/models';
 interface HabitDialogProps {
   open: boolean;
   habit: Habit | null;
+  defaultMilestoneId?: string | null;
+  defaultEventId?: string | null;
   onOpenChange: (open: boolean) => void;
 }
 
-export function HabitDialog({ open, habit, onOpenChange }: HabitDialogProps) {
-  const { milestones, saveHabit, deleteHabit } = useWorkspace();
+export function HabitDialog({
+  open,
+  habit,
+  defaultMilestoneId = null,
+  defaultEventId = null,
+  onOpenChange,
+}: HabitDialogProps) {
+  const { milestones, events, saveHabit, deleteHabit } = useWorkspace();
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -40,6 +48,7 @@ export function HabitDialog({ open, habit, onOpenChange }: HabitDialogProps) {
   const [frequencyUnit, setFrequencyUnit] = useState<HabitFrequencyUnit>('daily');
   const [targetCount, setTargetCount] = useState(1);
   const [milestoneId, setMilestoneId] = useState('');
+  const [eventId, setEventId] = useState('');
   const [coverId, setCoverId] = useState<string>(() => getRandomCoverId());
 
   useEffect(() => {
@@ -50,6 +59,7 @@ export function HabitDialog({ open, habit, onOpenChange }: HabitDialogProps) {
       setFrequencyUnit(habit.frequencyUnit);
       setTargetCount(habit.targetCount);
       setMilestoneId(habit.milestoneId ?? '');
+      setEventId(habit.eventId ?? '');
       setCoverId(habit.coverId ?? getRandomCoverId());
     } else {
       setTitle('');
@@ -57,10 +67,11 @@ export function HabitDialog({ open, habit, onOpenChange }: HabitDialogProps) {
       setPolarity('good');
       setFrequencyUnit('daily');
       setTargetCount(1);
-      setMilestoneId('');
+      setMilestoneId(defaultMilestoneId ?? '');
+      setEventId(defaultEventId ?? '');
       setCoverId(getRandomCoverId());
     }
-  }, [habit, open]);
+  }, [habit, defaultMilestoneId, defaultEventId, open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,6 +87,7 @@ export function HabitDialog({ open, habit, onOpenChange }: HabitDialogProps) {
       frequencyUnit,
       targetCount: Math.max(minCount, Number(targetCount) || minCount),
       milestoneId: milestoneId || null,
+      eventId: eventId || null,
       coverId,
       createdAt: habit?.createdAt ?? new Date().toISOString(),
     });
@@ -176,26 +188,57 @@ export function HabitDialog({ open, habit, onOpenChange }: HabitDialogProps) {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-muted-foreground">
-              Supporting milestone (optional)
-            </label>
-            <Select
-              value={milestoneId || '__none__'}
-              onValueChange={(val) => setMilestoneId(val === '__none__' ? '' : val)}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="None" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">None</SelectItem>
-                {milestones.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    {m.title}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">
+                Milestone (optional)
+              </label>
+              <Select
+                value={milestoneId || '__none__'}
+                onValueChange={(val) => {
+                  const next = val === '__none__' ? '' : val;
+                  setMilestoneId(next);
+                  const linkedMs = milestones.find((m) => m.id === next);
+                  if (linkedMs?.eventId && !eventId) {
+                    setEventId(linkedMs.eventId);
+                  }
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None</SelectItem>
+                  {milestones.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground">
+                Event (optional)
+              </label>
+              <Select
+                value={eventId || '__none__'}
+                onValueChange={(val) => setEventId(val === '__none__' ? '' : val)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">None</SelectItem>
+                  {events.map((ev) => (
+                    <SelectItem key={ev.id} value={ev.id}>
+                      {ev.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           <CoverArtPicker value={coverId} onChange={setCoverId} />

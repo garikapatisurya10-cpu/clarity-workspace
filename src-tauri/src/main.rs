@@ -135,6 +135,13 @@ mod macos_panel {
         }
     }
 
+    pub fn disable_back_forward_swipe(win: &WebviewWindow) {
+        let _ = win.with_webview(|webview| unsafe {
+            let wk: *mut AnyObject = webview.inner().cast();
+            let _: () = msg_send![wk, setAllowsBackForwardNavigationGestures: Bool::NO];
+        });
+    }
+
     pub fn hide_panel_smoothly(win: &WebviewWindow) {
         let Ok(raw_ns_win) = win.ns_window() else {
             let _ = win.hide();
@@ -414,19 +421,124 @@ fn install_update(app: tauri::AppHandle, download_url: String) -> Result<(), Str
     }
 }
 
+#[tauri::command]
+fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<String, String> {
+    let trimmed_ep = endpoint.trim();
+    if !trimmed_ep.starts_with("http://127.0.0.1:") && !trimmed_ep.starts_with("http://localhost:") {
+        return Err("Only local endpoints (127.0.0.1 / localhost) are permitted for Local AI.".into());
+    }
+
+    let mut payload = serde_json::json!({
+        "messages": [
+            {
+                "role": "system",
+                "content": "You are Clarity Smart Notes assistant. Reply with a concise, direct answer (1-2 short sentences max, plain text, no markdown)."
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        "temperature": 0.2,
+        "max_tokens": 140
+    });
+
+    if !model.trim().is_empty() {
+        payload["model"] = serde_json::Value::String(model.trim().to_string());
+    }
+
+    let body_str = serde_json::to_string(&payload)
+        .map_err(|e| format!("Failed to encode LLM request: {e}"))?;
+
+    let output = std::process::Command::new("/usr/bin/curl")
+        .args([
+            "-fsS",
+            "--max-time",
+            "18",
+            "-X",
+            "POST",
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            &body_str,
+            trimmed_ep,
+        ])
+        .output()
+        .map_err(|e| format!("Could not reach local LLM server: {e}"))?;
+
+    if !output.status.success() {
+        return Err(
+            "Local LLM server not running. Start LM Studio (port 1234) or Ollama (port 11434)."
+                .into(),
+        );
+    }
+
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("Invalid LLM response: {e}"))?;
+
+    parsed
+        .get("choices")
+        .and_then(|c| c.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|first| first.get("message"))
+        .and_then(|msg| msg.get("content"))
+        .and_then(|content| content.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Empty response from local LLM.".into())
+}
+
+fn open_menubar_smart_notes(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("menubar") {
+        let _ = win.emit("menubar-open-smart-notes", ());
+        if !PANEL_VISIBLE.load(Ordering::SeqCst) {
+            show_menubar(&win, None);
+        } else {
+            #[cfg(target_os = "macos")]
+            macos_panel::show_panel_smoothly(&win);
+        }
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             close_menubar,
             check_for_updates,
-            install_update
+            install_update,
+            ask_local_llm
         ])
         .setup(|app| {
+            // Register global shortcut Option+C (Alt+C) to open Menu Bar directly to Smart Notes
+            {
+                use tauri_plugin_global_shortcut::{
+                    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+                };
+                let alt_c = Shortcut::new(Some(Modifiers::ALT), Code::KeyC);
+                app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new()
+                        .with_handler(move |app, shortcut, event| {
+                            if shortcut == &alt_c && event.state() == ShortcutState::Pressed {
+                                open_menubar_smart_notes(app);
+                            }
+                        })
+                        .build(),
+                )?;
+                let _ = app.global_shortcut().register(alt_c);
+            }
+
             let open_main = MenuItem::with_id(app, "open_main", "Open Clarity", true, None::<&str>)?;
             let toggle_widget =
                 MenuItem::with_id(app, "toggle_widget", "Menu Bar Widget", true, None::<&str>)?;
+            let smart_notes = MenuItem::with_id(
+                app,
+                "open_smart_notes",
+                "Smart Notes (⌥C)",
+                true,
+                None::<&str>,
+            )?;
             let quit = MenuItem::with_id(app, "quit", "Quit Clarity", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&toggle_widget, &open_main, &quit])?;
+            let menu = Menu::with_items(app, &[&toggle_widget, &smart_notes, &open_main, &quit])?;
 
             let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
 
@@ -444,6 +556,7 @@ fn main() {
                         }
                     }
                     "toggle_widget" => toggle_menubar_window(app, None),
+                    "open_smart_notes" => open_menubar_smart_notes(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -476,8 +589,12 @@ fn main() {
                 });
             }
 
-            // On macOS, closing the main window hides it so the Menu Bar widget stays alive
+            // On macOS, disable WKWebView back/forward swipe overscroll on main window
+            // and hide on close so the Menu Bar widget stays alive
             if let Some(main_win) = app.get_webview_window("main") {
+                #[cfg(target_os = "macos")]
+                macos_panel::disable_back_forward_swipe(&main_win);
+
                 let win_clone = main_win.clone();
                 main_win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {

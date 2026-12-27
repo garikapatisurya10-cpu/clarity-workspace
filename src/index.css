@@ -13,6 +13,7 @@
   --font-events: "Fraunces", Georgia, serif;
   --font-time: "JetBrains Mono", ui-monospace, monospace;
   --font-comic: "Bangers", "Plus Jakarta Sans", cursive, sans-serif;
+  --font-comic-body: "Comic Neue", "Plus Jakarta Sans", cursive, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -101,6 +102,8 @@
   body,
   #root {
     height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

@@ -6,6 +6,9 @@ export interface AppPreferences {
   userName: string;
   workProfileEnabled: boolean;
   menuBarWidgetEnabled: boolean;
+  localLlmEndpoint: string;
+  localLlmModel: string;
+  globalShortcutEnabled: boolean;
 }
 
 const PREFS_KEY = 'clarity-preferences';
@@ -16,6 +19,9 @@ const DEFAULT_PREFS: AppPreferences = {
   userName: 'Surya',
   workProfileEnabled: true,
   menuBarWidgetEnabled: true,
+  localLlmEndpoint: 'http://127.0.0.1:1234/v1/chat/completions',
+  localLlmModel: '',
+  globalShortcutEnabled: true,
 };
 
 interface PreferencesContextValue {
@@ -42,6 +48,18 @@ function loadPreferences(): AppPreferences {
         typeof parsed.menuBarWidgetEnabled === 'boolean'
           ? parsed.menuBarWidgetEnabled
           : DEFAULT_PREFS.menuBarWidgetEnabled,
+      localLlmEndpoint:
+        typeof parsed.localLlmEndpoint === 'string' && parsed.localLlmEndpoint.trim()
+          ? parsed.localLlmEndpoint
+          : DEFAULT_PREFS.localLlmEndpoint,
+      localLlmModel:
+        typeof parsed.localLlmModel === 'string'
+          ? parsed.localLlmModel
+          : DEFAULT_PREFS.localLlmModel,
+      globalShortcutEnabled:
+        typeof parsed.globalShortcutEnabled === 'boolean'
+          ? parsed.globalShortcutEnabled
+          : DEFAULT_PREFS.globalShortcutEnabled,
     };
   } catch {
     return DEFAULT_PREFS;

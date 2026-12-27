@@ -21,6 +21,7 @@ export interface Task {
   stageId: string;
   order: number;
   milestoneId: string | null;
+  eventId?: string | null;
   completedAt?: string | null; // ISO timestamp when completed (for daily/weekly analytics)
   createdAt: string;
   updatedAt: string;
@@ -37,6 +38,7 @@ export interface Habit {
   targetCount: number;
   frequencyUnit: HabitFrequencyUnit;
   milestoneId: string | null;
+  eventId?: string | null;
   coverId?: string;
   createdAt: string;
 }
@@ -54,7 +56,10 @@ export interface Milestone {
   description: string;
   targetDate: string; // YYYY-MM-DD
   completed: boolean;
+  eventId?: string | null;
   coverId?: string;
+  journalHtml?: string;
+  journalUpdatedAt?: string | null;
   createdAt: string;
 }
 
@@ -69,6 +74,8 @@ export interface CalendarEvent {
   coverId?: string;
   completed?: boolean;
   completedAt?: string | null;
+  journalHtml?: string;
+  journalUpdatedAt?: string | null;
   createdAt: string;
 }
 

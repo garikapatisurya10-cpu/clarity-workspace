@@ -214,7 +214,16 @@ export function DataProvider({
   const deleteEvent = useCallback(
     async (id: string) => {
       await repository.deleteEvent(id);
-      setEvents(await repository.listEvents());
+      const [e, m, t, h] = await Promise.all([
+        repository.listEvents(),
+        repository.listMilestones(),
+        repository.listTasks(),
+        repository.listHabits(),
+      ]);
+      setEvents(e);
+      setMilestones(m);
+      setTasks(t);
+      setHabits(h);
     },
     [repository],
   );

@@ -13,11 +13,16 @@ import { CoverArtSurface } from '@/components/shared/CoverArt';
 import type { Milestone } from '@/types/models';
 import { MilestoneDialog } from './MilestoneDialog';
 
-export function MilestonesPage() {
-  const { milestones, tasks, stages, habits, habitLogs, saveMilestone } = useWorkspace();
+interface MilestonesPageProps {
+  onOpenMilestone?: (milestoneId: string) => void;
+}
+
+export function MilestonesPage({ onOpenMilestone }: MilestonesPageProps) {
+  const { milestones, events, tasks, stages, habits, habitLogs, saveMilestone } = useWorkspace();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Milestone | null>(null);
 
+  const eventMap = new Map(events.map((e) => [e.id, e.title]));
   const completedStageIds = new Set(stages.filter((s) => s.isCompleted).map((s) => s.id));
 
   const toggleCompleted = async (m: Milestone) => {
@@ -90,14 +95,22 @@ export function MilestonesPage() {
                 role="button"
                 tabIndex={0}
                 onClick={() => {
-                  setEditing(m);
-                  setDialogOpen(true);
+                  if (onOpenMilestone) {
+                    onOpenMilestone(m.id);
+                  } else {
+                    setEditing(m);
+                    setDialogOpen(true);
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    setEditing(m);
-                    setDialogOpen(true);
+                    if (onOpenMilestone) {
+                      onOpenMilestone(m.id);
+                    } else {
+                      setEditing(m);
+                      setDialogOpen(true);
+                    }
                   }
                 }}
                 className={cn(
@@ -183,6 +196,12 @@ export function MilestonesPage() {
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
                   </div>
+
+                  {m.eventId && eventMap.get(m.eventId) && (
+                    <p className="mt-1 text-[11px] font-medium text-[#854d0e] dark:text-[#e6c27a]">
+                      ◦ {eventMap.get(m.eventId)}
+                    </p>
+                  )}
 
                   {m.description && (
                     <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">

@@ -356,7 +356,7 @@ function CompactScratchbook() {
                 'rounded px-1.5 py-0.5 capitalize transition-all cursor-pointer',
                 f === 'serif' && 'font-serif',
                 f === 'sans' && 'font-sans',
-                f === 'comic' && 'font-[family-name:var(--font-comic)] tracking-[0.05em]',
+                f === 'comic' && 'font-[family-name:var(--font-comic-body)] font-bold',
                 font === f
                   ? 'bg-[#6b1d3a] text-white dark:bg-[#88254a]'
                   : 'text-muted-foreground hover:text-foreground',
@@ -378,7 +378,7 @@ function CompactScratchbook() {
               font === 'serif'
                 ? 'font-serif text-[15px] leading-[1.7]'
                 : font === 'comic'
-                  ? 'font-[family-name:var(--font-comic)] text-[17px] leading-[1.6] tracking-[0.05em]'
+                  ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.65]'
                   : 'font-sans text-[13px] leading-[1.65]',
             )}
           >
@@ -400,7 +400,7 @@ function CompactScratchbook() {
             font === 'serif'
               ? 'font-serif text-[15px] leading-[1.7]'
               : font === 'comic'
-                ? 'font-[family-name:var(--font-comic)] text-[17px] leading-[1.6] tracking-[0.05em]'
+                ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.65]'
                 : 'font-sans text-[13px] leading-[1.65]',
           )}
         />
@@ -460,22 +460,38 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     switchSpace(activeSpace === 'personal' ? 'work' : 'personal');
   }, [preferences.workProfileEnabled, activeSpace, switchSpace]);
 
-  // Listen to native Tauri "menubar-open" event for silky entrance spring
+  // Listen to native Tauri "menubar-open" and "menubar-open-smart-notes" (Option+C) events
   useEffect(() => {
     if (!standalone) return;
     const tauri = getTauri();
     if (!tauri?.event) return;
-    let unlisten: (() => void) | undefined;
+    let unlistenOpen: (() => void) | undefined;
+    let unlistenSmart: (() => void) | undefined;
     tauri.event
       .listen('menubar-open', () => {
         setOpenPulse((p) => p + 1);
       })
       .then((fn) => {
-        unlisten = fn;
+        unlistenOpen = fn;
+      })
+      .catch(() => {});
+    tauri.event
+      .listen('menubar-open-smart-notes', () => {
+        setTabState('time');
+        try {
+          localStorage.setItem(TAB_STORAGE_KEY, 'time');
+        } catch {
+          // ignore
+        }
+        setOpenPulse((p) => p + 1);
+      })
+      .then((fn) => {
+        unlistenSmart = fn;
       })
       .catch(() => {});
     return () => {
-      unlisten?.();
+      unlistenOpen?.();
+      unlistenSmart?.();
     };
   }, [standalone]);
 
@@ -672,7 +688,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     { id: 'tasks', label: 'Tasks', Icon: TasksIcon },
     { id: 'scratchbook', label: 'Notes', Icon: ScratchbookIcon },
     { id: 'events', label: 'Events', Icon: EventsIcon },
-    { id: 'time', label: 'Time', Icon: TimeIcon },
+    { id: 'time', label: 'Smart', Icon: TimeIcon },
   ];
 
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
@@ -1137,7 +1153,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
               </div>
             )}
 
-            {tab === 'time' && <TimeConversionPad compact />}
+            {tab === 'time' && <TimeConversionPad compact autoFocus={standalone} />}
           </motion.div>
         </AnimatePresence>
       </div>

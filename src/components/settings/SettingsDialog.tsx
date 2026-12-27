@@ -11,6 +11,7 @@ import {
   Moon,
   PanelTop,
   RefreshCw,
+  Sparkles,
   Sun,
   Upload,
   User,
@@ -281,6 +282,69 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Smart Notes & Local AI */}
+          <div className="space-y-2.5 border-t border-border pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
+                Smart Notes · Local AI
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    updatePreferences({
+                      localLlmEndpoint: 'http://127.0.0.1:1234/v1/chat/completions',
+                    })
+                  }
+                  className={cn(
+                    'rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
+                    preferences.localLlmEndpoint.includes(':1234')
+                      ? 'bg-secondary text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  LM Studio
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updatePreferences({
+                      localLlmEndpoint: 'http://127.0.0.1:11434/v1/chat/completions',
+                    })
+                  }
+                  className={cn(
+                    'rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
+                    preferences.localLlmEndpoint.includes(':11434')
+                      ? 'bg-secondary text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Ollama
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Input
+                value={preferences.localLlmEndpoint}
+                onChange={(e) => updatePreferences({ localLlmEndpoint: e.target.value })}
+                placeholder="http://127.0.0.1:1234/v1/chat/completions"
+                className="h-8 rounded-lg text-[11px] sm:col-span-2"
+              />
+              <Input
+                value={preferences.localLlmModel}
+                onChange={(e) => updatePreferences({ localLlmModel: e.target.value })}
+                placeholder="Model (auto)"
+                className="h-8 rounded-lg text-[11px]"
+              />
+            </div>
+            <p className="text-[10.5px] text-muted-foreground">
+              End a line with <code className="font-mono">?</code> or press{' '}
+              <code className="font-mono">⌘↵</code> in Smart Notes. Press{' '}
+              <code className="font-mono">⌥C</code> anywhere on macOS to open Smart Notes.
+            </p>
           </div>
 
           {/* Local Data & Backup */}

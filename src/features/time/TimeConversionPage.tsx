@@ -9,8 +9,8 @@ export function TimeConversionPage() {
       <SectionHeaderBand
         colorFrom="#5c3a21"
         colorTo="#462b18"
-        title="Time Conversion"
-        subtitle="Instant offline timezone & city conversion as you type — DST-aware."
+        title="Smart Notes"
+        subtitle="Instant time zones, dates, math, calendars, and on-demand Local AI."
         fontClass={SECTION_THEMES.time.fontClass}
         icon={<TimeIcon inverted className="h-5 w-5" />}
       />

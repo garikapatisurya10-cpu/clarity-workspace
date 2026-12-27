@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -14,13 +14,23 @@ import { CoverArtSurface } from '@/components/shared/CoverArt';
 import type { CalendarEvent } from '@/types/models';
 import { EventDialog } from './EventDialog';
 
-export function EventsPage() {
-  const { events, saveEvent } = useWorkspace();
+interface EventsPageProps {
+  onOpenEvent?: (eventId: string) => void;
+}
+
+export function EventsPage({ onOpenEvent }: EventsPageProps) {
+  const { events, milestones, saveEvent } = useWorkspace();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const [showPast, setShowPast] = useState(false);
 
   const { upcoming, past } = resolveEvents(events);
+  const milestoneCountByEvent = new Map<string, number>();
+  for (const m of milestones) {
+    if (m.eventId) {
+      milestoneCountByEvent.set(m.eventId, (milestoneCountByEvent.get(m.eventId) ?? 0) + 1);
+    }
+  }
 
   const openNew = () => {
     setEditing(null);
@@ -109,8 +119,8 @@ export function EventsPage() {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, x: 18, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
                       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                      onClick={() => openEdit(event)}
-                      className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer"
+                      onClick={() => (onOpenEvent ? onOpenEvent(event.id) : openEdit(event))}
+                      className="group flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         {event.recurrence === 'none' && (
@@ -144,6 +154,14 @@ export function EventsPage() {
                                 {event.recurrence}
                               </span>
                             )}
+                            {(milestoneCountByEvent.get(event.id) ?? 0) > 0 && (
+                              <span className="text-[11px] font-medium text-[#7f1d1d] dark:text-[#fca5a5]">
+                                · {milestoneCountByEvent.get(event.id)}{' '}
+                                {milestoneCountByEvent.get(event.id) === 1
+                                  ? 'milestone'
+                                  : 'milestones'}
+                              </span>
+                            )}
                           </div>
                           {event.notes && (
                             <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -153,7 +171,18 @@ export function EventsPage() {
                         </div>
                       </div>
 
-                      <div className="shrink-0">
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEdit(event);
+                          }}
+                          title="Edit event"
+                          className="rounded-lg p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
                         <Badge variant={daysUntil <= 3 ? 'warning' : 'default'}>
                           {countdownLabel}
                         </Badge>

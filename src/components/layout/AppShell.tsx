@@ -1,9 +1,21 @@
 import React, { useState } from 'react';
-import { Briefcase, Moon, PanelLeftClose, PanelLeftOpen, PanelTop, Settings, Sun, User } from 'lucide-react';
-import { motion } from 'framer-motion';
+import {
+  Briefcase,
+  ChevronDown,
+  ChevronRight,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelTop,
+  Settings,
+  Sun,
+  User,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { AppSection } from '@/types/models';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
+import { useWorkspace } from '@/data/DataProvider';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { ClarityBrand } from '@/components/brand/ClarityLogo';
 import {
@@ -31,7 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'habits', label: 'Habits', shortLabel: 'Habits', icon: HabitsIcon },
   { id: 'milestones', label: 'Milestones', shortLabel: 'Goals', icon: MilestonesIcon },
   { id: 'events', label: 'Events', shortLabel: 'Events', icon: EventsIcon },
-  { id: 'time', label: 'Time', shortLabel: 'Time', icon: TimeIcon },
+  { id: 'time', label: 'Smart Notes', shortLabel: 'Smart', icon: TimeIcon },
   { id: 'scratchbook', label: 'Scratchbook', shortLabel: 'Notes', icon: ScratchbookIcon },
 ];
 
@@ -39,7 +51,11 @@ const SIDEBAR_STORAGE_KEY = 'clarity-sidebar-collapsed';
 
 interface AppShellProps {
   activeSection: AppSection;
+  selectedEventId?: string | null;
+  selectedMilestoneId?: string | null;
   onSelectSection: (section: AppSection) => void;
+  onSelectEvent?: (eventId: string) => void;
+  onSelectMilestone?: (milestoneId: string) => void;
   onToggleMenuBarPreview: () => void;
   menuBarPreviewOpen: boolean;
   children: React.ReactNode;
@@ -47,14 +63,20 @@ interface AppShellProps {
 
 export function AppShell({
   activeSection,
+  selectedEventId = null,
+  selectedMilestoneId = null,
   onSelectSection,
+  onSelectEvent,
+  onSelectMilestone,
   onToggleMenuBarPreview,
   menuBarPreviewOpen,
   children,
 }: AppShellProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const { preferences, activeSpace, setActiveSpace } = usePreferences();
+  const { events, milestones } = useWorkspace();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [eventsExpanded, setEventsExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
@@ -166,45 +188,163 @@ export function AppShell({
           </div>
         )}
 
-        <nav className="flex-1 space-y-1 px-2.5 py-2">
+        <nav className="flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
             const itemTheme = SECTION_THEMES[item.id];
+            const isEventsItem = item.id === 'events';
+            const hasEventsTree = isEventsItem && !collapsed && (events.length > 0 || milestones.length > 0);
+
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectSection(item.id)}
-                title={collapsed ? item.label : undefined}
-                className={cn(
-                  'group relative flex w-full items-center overflow-hidden rounded-xl transition-colors cursor-pointer',
-                  collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2',
-                  active
-                    ? item.id === 'home'
-                      ? 'text-white dark:text-slate-900'
-                      : 'text-white'
-                    : 'text-foreground/75 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+              <div key={item.id} className="space-y-0.5">
+                <div className="relative flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => onSelectSection(item.id)}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'group relative flex w-full items-center overflow-hidden rounded-xl transition-colors cursor-pointer',
+                      collapsed ? 'justify-center px-0 py-2.5' : 'gap-3 px-3 py-2',
+                      hasEventsTree && 'pr-8',
+                      active
+                        ? item.id === 'home'
+                          ? 'text-white dark:text-slate-900'
+                          : 'text-white'
+                        : 'text-foreground/75 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="sidebar-active-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className={cn('absolute inset-0 rounded-xl', itemTheme.solidPillClass)}
+                      />
+                    )}
+                    <Icon
+                      active={active}
+                      inverted={active}
+                      className="relative z-10 h-[18px] w-[18px]"
+                    />
+                    {!collapsed && (
+                      <span className="font-display relative z-10 truncate text-[13.5px] font-bold tracking-[-0.01em]">
+                        {item.label}
+                      </span>
+                    )}
+                  </button>
+
+                  {hasEventsTree && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEventsExpanded((prev) => !prev);
+                      }}
+                      aria-label={eventsExpanded ? 'Collapse events tree' : 'Expand events tree'}
+                      title="Show events & linked milestones"
+                      className={cn(
+                        'absolute right-1.5 z-20 flex h-6 w-6 items-center justify-center rounded-lg transition-colors cursor-pointer',
+                        active
+                          ? 'text-white/85 hover:bg-white/15 hover:text-white'
+                          : 'text-muted-foreground hover:bg-black/6 hover:text-foreground dark:hover:bg-white/10',
+                      )}
+                    >
+                      {eventsExpanded ? (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* Expandable Events -> Milestones tree */}
+                {isEventsItem && !collapsed && (
+                  <AnimatePresence initial={false}>
+                    {eventsExpanded && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        className="overflow-hidden pl-4"
+                      >
+                        <div className="space-y-0.5 border-l border-border/80 py-1 pl-2.5">
+                          {events.map((ev) => {
+                            const evMilestones = milestones.filter((m) => m.eventId === ev.id);
+                            const isEvActive = activeSection === 'events' && selectedEventId === ev.id;
+                            return (
+                              <div key={ev.id} className="space-y-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectEvent?.(ev.id)}
+                                  className={cn(
+                                    'flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[12px] font-semibold transition-colors cursor-pointer',
+                                    isEvActive
+                                      ? 'bg-[#854d0e]/15 text-[#854d0e] dark:bg-[#854d0e]/35 dark:text-[#fde68a]'
+                                      : 'text-foreground/80 hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+                                  )}
+                                >
+                                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#854d0e] dark:bg-[#e6c27a]" />
+                                  <span className="truncate">{ev.title}</span>
+                                </button>
+                                {evMilestones.length > 0 && (
+                                  <div className="space-y-0.5 pl-3">
+                                    {evMilestones.map((m) => {
+                                      const isMsActive =
+                                        activeSection === 'milestones' && selectedMilestoneId === m.id;
+                                      return (
+                                        <button
+                                          key={m.id}
+                                          type="button"
+                                          onClick={() => onSelectMilestone?.(m.id)}
+                                          className={cn(
+                                            'flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[11.5px] font-medium transition-colors cursor-pointer',
+                                            isMsActive
+                                              ? 'bg-[#7f1d1d]/15 text-[#7f1d1d] dark:bg-[#7f1d1d]/35 dark:text-[#fecaca]'
+                                              : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+                                          )}
+                                        >
+                                          <span className="h-1 w-1 shrink-0 rounded-full bg-[#7f1d1d]/75 dark:bg-[#fca5a5]/75" />
+                                          <span className="truncate">{m.title}</span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+
+                          {/* Unlinked milestones so every milestone is also reachable from the dropdown */}
+                          {milestones
+                            .filter((m) => !m.eventId)
+                            .map((m) => {
+                              const isMsActive =
+                                activeSection === 'milestones' && selectedMilestoneId === m.id;
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => onSelectMilestone?.(m.id)}
+                                  className={cn(
+                                    'flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[11.5px] font-medium transition-colors cursor-pointer',
+                                    isMsActive
+                                      ? 'bg-[#7f1d1d]/15 text-[#7f1d1d] dark:bg-[#7f1d1d]/35 dark:text-[#fecaca]'
+                                      : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8',
+                                  )}
+                                >
+                                  <span className="h-1 w-1 shrink-0 rounded-full bg-[#7f1d1d]/75 dark:bg-[#fca5a5]/75" />
+                                  <span className="truncate">{m.title}</span>
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 )}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="sidebar-active-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className={cn('absolute inset-0 rounded-xl', itemTheme.solidPillClass)}
-                  />
-                )}
-                <Icon
-                  active={active}
-                  inverted={active}
-                  className="relative z-10 h-[18px] w-[18px]"
-                />
-                {!collapsed && (
-                  <span className="font-display relative z-10 truncate text-[13.5px] font-bold tracking-[-0.01em]">
-                    {item.label}
-                  </span>
-                )}
-              </button>
+              </div>
             );
           })}
         </nav>

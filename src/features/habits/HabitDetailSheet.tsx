@@ -41,7 +41,7 @@ interface HabitDetailSheetProps {
 type SheetTab = 'analytics' | 'settings';
 
 export function HabitDetailSheet({ habit, onClose }: HabitDetailSheetProps) {
-  const { milestones, habitLogs, saveHabit, deleteHabit, setHabitLogCount } = useWorkspace();
+  const { milestones, events, habitLogs, saveHabit, deleteHabit, setHabitLogCount } = useWorkspace();
 
   const [tab, setTab] = useState<SheetTab>('analytics');
   const [title, setTitle] = useState('');
@@ -50,6 +50,7 @@ export function HabitDetailSheet({ habit, onClose }: HabitDetailSheetProps) {
   const [frequencyUnit, setFrequencyUnit] = useState<HabitFrequencyUnit>('daily');
   const [targetCount, setTargetCount] = useState(1);
   const [milestoneId, setMilestoneId] = useState('');
+  const [eventId, setEventId] = useState('');
   const [coverId, setCoverId] = useState<string>(() => getRandomCoverId());
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export function HabitDetailSheet({ habit, onClose }: HabitDetailSheetProps) {
     setFrequencyUnit(habit.frequencyUnit);
     setTargetCount(habit.targetCount);
     setMilestoneId(habit.milestoneId ?? '');
+    setEventId(habit.eventId ?? '');
     setCoverId(habit.coverId ?? getRandomCoverId());
   }, [habit]);
 
@@ -97,6 +99,7 @@ export function HabitDetailSheet({ habit, onClose }: HabitDetailSheetProps) {
       frequencyUnit,
       targetCount: Math.max(minCount, Number(targetCount) || minCount),
       milestoneId: milestoneId || null,
+      eventId: eventId || null,
       coverId,
     });
     toast.success('Habit saved');
@@ -441,27 +444,57 @@ export function HabitDetailSheet({ habit, onClose }: HabitDetailSheetProps) {
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-                      <Flag className="h-3.5 w-3.5" />
-                      Supporting milestone
-                    </label>
-                    <Select
-                      value={milestoneId || '__none__'}
-                      onValueChange={(val) => setMilestoneId(val === '__none__' ? '' : val)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="None" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">None</SelectItem>
-                        {milestones.map((m) => (
-                          <SelectItem key={m.id} value={m.id}>
-                            {m.title}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                        <Flag className="h-3.5 w-3.5" />
+                        Milestone
+                      </label>
+                      <Select
+                        value={milestoneId || '__none__'}
+                        onValueChange={(val) => {
+                          const next = val === '__none__' ? '' : val;
+                          setMilestoneId(next);
+                          const linkedMs = milestones.find((m) => m.id === next);
+                          if (linkedMs?.eventId && !eventId) setEventId(linkedMs.eventId);
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="None" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">None</SelectItem>
+                          {milestones.map((m) => (
+                            <SelectItem key={m.id} value={m.id}>
+                              {m.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        Event
+                      </label>
+                      <Select
+                        value={eventId || '__none__'}
+                        onValueChange={(val) => setEventId(val === '__none__' ? '' : val)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="None" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">None</SelectItem>
+                          {events.map((ev) => (
+                            <SelectItem key={ev.id} value={ev.id}>
+                              {ev.title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 </div>
 

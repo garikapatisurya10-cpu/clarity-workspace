@@ -11,7 +11,9 @@ import { HomePage } from '@/features/home/HomePage';
 import { TasksPage } from '@/features/tasks/TasksPage';
 import { HabitsPage } from '@/features/habits/HabitsPage';
 import { MilestonesPage } from '@/features/milestones/MilestonesPage';
+import { MilestoneDetailPage } from '@/features/milestones/MilestoneDetailPage';
 import { EventsPage } from '@/features/events/EventsPage';
+import { EventDetailPage } from '@/features/events/EventDetailPage';
 import { TimeConversionPage } from '@/features/time/TimeConversionPage';
 import { ScratchbookPage } from '@/features/scratchbook/ScratchbookPage';
 import { MenuBarPopover } from '@/features/menubar/MenuBarPopover';
@@ -22,7 +24,27 @@ function WorkspaceApp() {
   const { resolvedTheme } = useTheme();
   const { preferences } = usePreferences();
   const [section, setSection] = useState<AppSection>('home');
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
   const [menuBarOpen, setMenuBarOpen] = useState(false);
+
+  const navigateSection = (next: AppSection) => {
+    setSection(next);
+    setSelectedEventId(null);
+    setSelectedMilestoneId(null);
+  };
+
+  const openEventDetail = (eventId: string) => {
+    setSection('events');
+    setSelectedEventId(eventId);
+    setSelectedMilestoneId(null);
+  };
+
+  const openMilestoneDetail = (milestoneId: string) => {
+    setSection('milestones');
+    setSelectedMilestoneId(milestoneId);
+    setSelectedEventId(null);
+  };
 
   const isMenuBarRoute =
     typeof window !== 'undefined' &&
@@ -68,15 +90,37 @@ function WorkspaceApp() {
     <>
       <AppShell
         activeSection={section}
-        onSelectSection={setSection}
+        selectedEventId={selectedEventId}
+        selectedMilestoneId={selectedMilestoneId}
+        onSelectSection={navigateSection}
+        onSelectEvent={openEventDetail}
+        onSelectMilestone={openMilestoneDetail}
         onToggleMenuBarPreview={() => setMenuBarOpen((o) => !o)}
         menuBarPreviewOpen={menuBarOpen && preferences.menuBarWidgetEnabled}
       >
-        {section === 'home' && <HomePage onNavigate={setSection} />}
+        {section === 'home' && <HomePage onNavigate={navigateSection} />}
         {section === 'tasks' && <TasksPage />}
         {section === 'habits' && <HabitsPage />}
-        {section === 'milestones' && <MilestonesPage />}
-        {section === 'events' && <EventsPage />}
+        {section === 'milestones' &&
+          (selectedMilestoneId ? (
+            <MilestoneDetailPage
+              milestoneId={selectedMilestoneId}
+              onBack={() => setSelectedMilestoneId(null)}
+              onOpenEvent={openEventDetail}
+            />
+          ) : (
+            <MilestonesPage onOpenMilestone={openMilestoneDetail} />
+          ))}
+        {section === 'events' &&
+          (selectedEventId ? (
+            <EventDetailPage
+              eventId={selectedEventId}
+              onBack={() => setSelectedEventId(null)}
+              onOpenMilestone={openMilestoneDetail}
+            />
+          ) : (
+            <EventsPage onOpenEvent={openEventDetail} />
+          ))}
         {section === 'time' && <TimeConversionPage />}
         {section === 'scratchbook' && <ScratchbookPage />}
       </AppShell>

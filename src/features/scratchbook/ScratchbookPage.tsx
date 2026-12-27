@@ -493,7 +493,7 @@ export function ScratchbookPage() {
                   font === 'serif'
                     ? 'font-serif text-[19px] leading-[1.82]'
                     : font === 'comic'
-                      ? 'font-[family-name:var(--font-comic)] text-[22px] leading-[1.7] tracking-[0.05em]'
+                      ? 'font-[family-name:var(--font-comic-body)] text-[18px] leading-[1.78]'
                       : 'font-sans text-[15.5px] leading-[1.78]',
                 )}
               >
@@ -515,7 +515,7 @@ export function ScratchbookPage() {
                 font === 'serif'
                   ? 'font-serif text-[19px] leading-[1.82] tracking-[-0.005em]'
                   : font === 'comic'
-                    ? 'font-[family-name:var(--font-comic)] text-[22px] leading-[1.7] tracking-[0.05em]'
+                    ? 'font-[family-name:var(--font-comic-body)] text-[18px] leading-[1.78]'
                     : 'font-sans text-[15.5px] leading-[1.78] tracking-[-0.01em]',
               )}
             />

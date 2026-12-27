@@ -119,8 +119,8 @@ export const SECTION_THEMES: Record<AppSection, SectionTheme> = {
   },
   time: {
     id: 'time',
-    label: 'Time',
-    shortLabel: 'Time',
+    label: 'Smart Notes',
+    shortLabel: 'Smart',
     accentHex: '#5c3a21',
     accentSoftHex: '#d4a882',
     fontClass: 'font-[family-name:var(--font-time)]',
