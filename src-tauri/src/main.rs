@@ -640,6 +640,101 @@ fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<Stri
         .ok_or_else(|| "Empty response from local LLM.".into())
 }
 
+#[cfg(target_os = "macos")]
+fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> {
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::msg_send;
+    use objc2_foundation::{NSArray, NSDictionary, NSError, NSString};
+
+    unsafe {
+        let handler_cls = AnyClass::get(c"VNImageRequestHandler")
+            .ok_or_else(|| "Vision framework unavailable on this macOS version.".to_string())?;
+        let req_cls = AnyClass::get(c"VNRecognizeTextRequest")
+            .ok_or_else(|| "VNRecognizeTextRequest unavailable.".to_string())?;
+
+        let empty_opts: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::new();
+        let handler_alloc: *mut AnyObject = msg_send![handler_cls, alloc];
+        let handler_ptr: *mut AnyObject =
+            msg_send![handler_alloc, initWithData: data, options: &*empty_opts];
+        let handler = Retained::from_raw(handler_ptr)
+            .ok_or_else(|| "Could not decode image data for OCR.".to_string())?;
+
+        let req_alloc: *mut AnyObject = msg_send![req_cls, alloc];
+        let req_ptr: *mut AnyObject = msg_send![req_alloc, init];
+        let req = Retained::from_raw(req_ptr)
+            .ok_or_else(|| "Could not create OCR request.".to_string())?;
+
+        // VNRequestTextRecognitionLevelAccurate = 0
+        let _: () = msg_send![&*req, setRecognitionLevel: 0_isize];
+        let _: () = msg_send![&*req, setUsesLanguageCorrection: Bool::YES];
+
+        let req_ref: &AnyObject = &req;
+        let requests = NSArray::from_slice(&[req_ref]);
+
+        let mut err_ptr: *mut NSError = std::ptr::null_mut();
+        let ok: Bool = msg_send![&*handler, performRequests: &*requests, error: &mut err_ptr];
+        if !ok.as_bool() {
+            return Err("Apple Vision OCR failed to process the image.".into());
+        }
+
+        let results: Option<Retained<NSArray<AnyObject>>> = msg_send![&*req, results];
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(obs_array) = results {
+            for obs in obs_array.iter() {
+                let cands: Option<Retained<NSArray<AnyObject>>> =
+                    msg_send![&*obs, topCandidates: 1_usize];
+                if let Some(cands_arr) = cands {
+                    if let Some(first) = cands_arr.iter().next() {
+                        let ns_str: Option<Retained<NSString>> = msg_send![&*first, string];
+                        if let Some(s) = ns_str {
+                            let txt = s.to_string();
+                            if !txt.trim().is_empty() {
+                                lines.push(txt);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let joined = lines.join("\n").trim().to_string();
+        if joined.is_empty() {
+            return Err("No text or numbers detected in the pasted image.".into());
+        }
+        Ok(joined)
+    }
+}
+
+#[tauri::command]
+async fn ocr_clipboard_image() -> Result<Option<String>, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        return Ok(None);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG, NSPasteboardTypeTIFF};
+
+            let pb = NSPasteboard::generalPasteboard();
+            let data = unsafe {
+                pb.dataForType(NSPasteboardTypePNG)
+                    .or_else(|| pb.dataForType(NSPasteboardTypeTIFF))
+            };
+
+            let Some(img_data) = data else {
+                return Ok(None);
+            };
+
+            vision_ocr_nsdata(&img_data).map(Some)
+        })
+        .await
+        .map_err(|e| format!("OCR task error: {e}"))?
+    }
+}
+
 #[tauri::command]
 async fn ocr_image_base64(base64_image: String) -> Result<String, String> {
     #[cfg(not(target_os = "macos"))]
@@ -651,90 +746,21 @@ async fn ocr_image_base64(base64_image: String) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         tauri::async_runtime::spawn_blocking(move || {
-            use std::io::Write;
-            let tmp_dir = std::env::temp_dir().join("clarity-ocr");
-            let _ = std::fs::create_dir_all(&tmp_dir);
-            let stamp = now_ms();
-            let b64_path = tmp_dir.join(format!("img-{stamp}.b64"));
-            let img_path = tmp_dir.join(format!("img-{stamp}.png"));
+            use objc2::rc::Retained;
+            use objc2::runtime::AnyObject;
+            use objc2::{msg_send, ClassType};
+            use objc2_foundation::{NSData, NSString};
 
-            std::fs::write(&b64_path, base64_image.as_bytes())
-                .map_err(|e| format!("Failed to stage image: {e}"))?;
-
-            let decode = std::process::Command::new("/usr/bin/base64")
-                .args([
-                    "-D",
-                    "-i",
-                    b64_path.to_str().unwrap_or(""),
-                    "-o",
-                    img_path.to_str().unwrap_or(""),
-                ])
-                .status()
-                .map_err(|e| format!("Base64 decode failed: {e}"))?;
-            let _ = std::fs::remove_file(&b64_path);
-            if !decode.success() {
-                let _ = std::fs::remove_file(&img_path);
-                return Err("Could not decode pasted image.".into());
-            }
-
-            let swift_code = r#"
-import Foundation
-import Vision
-import AppKit
-
-let args = CommandLine.arguments
-guard args.count > 1,
-      let img = NSImage(contentsOfFile: args[1]),
-      let cgImg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-    fputs("Failed to load image\n", stderr)
-    exit(1)
-}
-
-let req = VNRecognizeTextRequest()
-req.recognitionLevel = .accurate
-req.usesLanguageCorrection = true
-
-let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
-do {
-    try handler.perform([req])
-    let lines = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-    print(lines.joined(separator: "\n"))
-} catch {
-    fputs("OCR error: \(error)\n", stderr)
-    exit(1)
-}
-"#;
-
-            let mut child = std::process::Command::new("/usr/bin/swift")
-                .args(["-", img_path.to_str().unwrap_or("")])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| {
-                    let _ = std::fs::remove_file(&img_path);
-                    format!("Apple Vision OCR unavailable: {e}")
-                })?;
-
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(swift_code.as_bytes());
-            }
-
-            let out = child.wait_with_output().map_err(|e| {
-                let _ = std::fs::remove_file(&img_path);
-                format!("OCR process failed: {e}")
-            })?;
-            let _ = std::fs::remove_file(&img_path);
-
-            if !out.status.success() {
-                return Err("Could not read text from the pasted image.".into());
-            }
-
-            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if text.is_empty() {
-                return Err("No text or numbers detected in the pasted image.".into());
-            }
-            Ok(text)
+            let ns_b64 = NSString::from_str(base64_image.trim());
+            let data: Option<Retained<NSData>> = unsafe {
+                let alloc: *mut AnyObject = msg_send![NSData::class(), alloc];
+                // NSDataBase64DecodingIgnoreUnknownCharacters = 1
+                let ptr: *mut NSData =
+                    msg_send![alloc, initWithBase64EncodedString: &*ns_b64, options: 1_usize];
+                Retained::from_raw(ptr)
+            };
+            let data = data.ok_or_else(|| "Could not decode pasted image.".to_string())?;
+            vision_ocr_nsdata(&data)
         })
         .await
         .map_err(|e| format!("OCR task error: {e}"))?
@@ -763,6 +789,7 @@ fn main() {
             install_update,
             detect_local_llm,
             ask_local_llm,
+            ocr_clipboard_image,
             ocr_image_base64
         ])
         .setup(|app| {

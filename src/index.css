@@ -304,13 +304,13 @@ html.menubar-mode #root {
 
 /* Antinote-inspired crisp tactile dot-grid paper canvas (pure CSS, 0 RAM) */
 .clarity-dot-grid {
-  background-image: radial-gradient(circle, rgba(20, 20, 23, 0.16) 1.15px, transparent 1.15px);
+  background-image: radial-gradient(circle, rgba(20, 20, 23, 0.22) 1.3px, transparent 1.3px);
   background-size: 20px 20px;
   background-position: 10px 10px;
 }
 
 .dark .clarity-dot-grid {
-  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.17) 1.15px, transparent 1.15px);
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.22) 1.3px, transparent 1.3px);
 }
 
 /* Antinote Scratchbook interactive checklists & numbered lists */
@@ -324,9 +324,20 @@ html.menubar-mode #root {
   padding-left: 1.35rem;
   margin: 0.15rem 0;
 }
+.clarity-note-editor span[data-num] {
+  display: inline;
+  margin-right: 0.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  color: #6b1d3a;
+}
+.dark .clarity-note-editor span[data-num] {
+  color: #f5c2d4;
+}
 .clarity-note-editor span[data-todo] {
-  display: inline-block;
-  margin-right: 0.35rem;
+  display: inline;
+  margin-right: 0.3rem;
   cursor: pointer;
   user-select: none;
   font-size: 1.05em;

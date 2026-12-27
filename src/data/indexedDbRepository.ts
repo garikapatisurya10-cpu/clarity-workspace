@@ -167,7 +167,7 @@ export class IndexedDBRepository implements DataRepository {
     const notes = await this.db.scratchNotes.toArray();
     return notes.sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return b.updatedAt.localeCompare(a.updatedAt);
+      return a.createdAt.localeCompare(b.createdAt);
     });
   }
 

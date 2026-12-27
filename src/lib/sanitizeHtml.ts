@@ -52,6 +52,10 @@ export function sanitizeNoteHtml(input: string): string {
       if (todoVal === '0' || todoVal === '1') {
         return `<span data-todo="${todoVal}" contenteditable="false">${todoVal === '1' ? '☑' : '☐'}</span>`;
       }
+      const numVal = el.getAttribute('data-num');
+      if (numVal && /^\d{1,4}$/.test(numVal)) {
+        return `<span data-num="${numVal}" contenteditable="false">${numVal}.</span>`;
+      }
       return inner;
     }
     if (ALLOWED_TAGS.has(tag)) {

@@ -26,6 +26,7 @@ import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { resolveEvents } from '@/lib/events';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
 import {
+  handleAntinoteBeforeInput,
   handleAntinoteEditorClick,
   handleAntinotePaste,
   tryHandleAntinoteCommandKey,
@@ -133,6 +134,15 @@ function CompactScratchbook() {
   const swipeTimerRef = useRef<number | null>(null);
   const lastSwipeRef = useRef(0);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ noteId: string | null; html: string } | null>(null);
+  const notesMapRef = useRef<Map<string, ScratchNote>>(new Map());
+  const activeNoteIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const map = new Map<string, ScratchNote>();
+    for (const n of scratchNotes) map.set(n.id, n);
+    notesMapRef.current = map;
+  }, [scratchNotes]);
 
   const activeNote: ScratchNote | null = useMemo(() => {
     if (selectedId) {
@@ -145,6 +155,7 @@ function CompactScratchbook() {
   const activeIndex = activeNote ? scratchNotes.findIndex((n) => n.id === activeNote.id) : -1;
 
   useEffect(() => {
+    activeNoteIdRef.current = activeNote?.id ?? null;
     const clean = sanitizeNoteHtml(activeNote?.content ?? '');
     setDraftHtml(clean);
     if (editorRef.current && editorRef.current.innerHTML !== clean) {
@@ -154,6 +165,42 @@ function CompactScratchbook() {
       setSelectedId(activeNote.id);
     }
   }, [activeNote?.id]);
+
+  const flushPendingSave = useCallback(async () => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    const now = new Date().toISOString();
+    const existing = pending.noteId ? notesMapRef.current.get(pending.noteId) : undefined;
+    if (existing) {
+      await saveScratchNote({
+        ...existing,
+        title: deriveNoteTitle(pending.html),
+        content: pending.html,
+        updatedAt: now,
+      });
+    } else if (extractPlainText(pending.html)) {
+      const note: ScratchNote = {
+        id: pending.noteId ?? createId(),
+        title: deriveNoteTitle(pending.html),
+        content: pending.html,
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      notesMapRef.current.set(note.id, note);
+      await saveScratchNote(note);
+      if (!activeNoteIdRef.current) {
+        activeNoteIdRef.current = note.id;
+        setSelectedId(note.id);
+      }
+    }
+    setSaveState('saved');
+  }, [saveScratchNote]);
 
   useEffect(() => {
     return () => {
@@ -172,6 +219,7 @@ function CompactScratchbook() {
   };
 
   const handleCreateNote = useCallback(async () => {
+    await flushPendingSave();
     const now = new Date().toISOString();
     const note: ScratchNote = {
       id: createId(),
@@ -181,6 +229,8 @@ function CompactScratchbook() {
       createdAt: now,
       updatedAt: now,
     };
+    notesMapRef.current.set(note.id, note);
+    activeNoteIdRef.current = note.id;
     setSlideDir(1);
     await saveScratchNote(note);
     setSelectedId(note.id);
@@ -189,15 +239,18 @@ function CompactScratchbook() {
       editorRef.current.innerHTML = '';
       editorRef.current.focus();
     }
-  }, [saveScratchNote]);
+  }, [flushPendingSave, saveScratchNote]);
 
   const goToIndex = useCallback(
     (nextIdx: number) => {
       if (nextIdx < 0 || nextIdx >= scratchNotes.length) return;
+      void flushPendingSave();
+      const target = scratchNotes[nextIdx];
+      activeNoteIdRef.current = target.id;
       setSlideDir(nextIdx > activeIndex ? 1 : -1);
-      setSelectedId(scratchNotes[nextIdx].id);
+      setSelectedId(target.id);
     },
-    [scratchNotes, activeIndex],
+    [scratchNotes, activeIndex, flushPendingSave],
   );
 
   // Two-finger horizontal swipe flips between Scratchbook notes (Antinote behavior)
@@ -221,16 +274,16 @@ function CompactScratchbook() {
           swipeAccumRef.current = 0;
         }, 220);
 
-        if (swipeAccumRef.current >= 28) {
+        if (swipeAccumRef.current >= 24) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
             goToIndex(activeIndex + 1);
-          } else if (extractPlainText(draftHtml)) {
-            // Swipe past last non-empty note -> create fresh Antinote card
+          } else {
+            // Swipe past last note -> create a fresh Antinote card
             void handleCreateNote();
           }
-        } else if (swipeAccumRef.current <= -28) {
+        } else if (swipeAccumRef.current <= -24) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex > 0) {
@@ -246,33 +299,15 @@ function CompactScratchbook() {
 
   const scheduleSave = (rawHtml: string) => {
     const clean = sanitizeNoteHtml(rawHtml);
+    const targetId = activeNoteIdRef.current;
     setDraftHtml(clean);
     setSaveState('saving');
+    pendingSaveRef.current = { noteId: targetId, html: clean };
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(async () => {
-      const now = new Date().toISOString();
-      if (activeNote) {
-        await saveScratchNote({
-          ...activeNote,
-          title: deriveNoteTitle(clean),
-          content: clean,
-          updatedAt: now,
-        });
-      } else if (extractPlainText(clean)) {
-        const note: ScratchNote = {
-          id: createId(),
-          title: deriveNoteTitle(clean),
-          content: clean,
-          pinned: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await saveScratchNote(note);
-        setSelectedId(note.id);
-      }
-      setSaveState('saved');
-    }, 320);
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushPendingSave();
+    }, 280);
   };
 
   const applyFormat = (cmd: 'bold' | 'italic' | 'underline' | 'strikeThrough') => {
@@ -508,6 +543,8 @@ function CompactScratchbook() {
                         key={n.id}
                         type="button"
                         onClick={() => {
+                          void flushPendingSave();
+                          activeNoteIdRef.current = n.id;
                           setSelectedId(n.id);
                           setSearchOpen(false);
                           setSearchQuery('');
@@ -535,60 +572,58 @@ function CompactScratchbook() {
         )}
       </AnimatePresence>
 
-      {/* Antinote Dot-Grid Paper Canvas with smooth note flip */}
+      {/* Antinote Dot-Grid Paper Canvas with instant non-blocking note flip */}
       <div className="clarity-dot-grid relative flex-1 overflow-y-auto overscroll-contain px-4 py-3 select-text">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeNote?.id ?? 'blank'}
-            initial={{ opacity: 0, x: slideDir * 22 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -slideDir * 22 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className="relative min-h-[225px]"
-          >
-            {!plainText && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute left-0 top-0 text-muted-foreground/45 select-none',
-                  font === 'serif'
-                    ? 'font-serif text-[15px] leading-[1.65]'
-                    : font === 'comic'
-                      ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.6]'
-                      : 'font-sans text-[13.5px] leading-[1.6]',
-                )}
-              >
-                Jot anything... ~list, ~to-do, swipe ⇄, or paste image
-              </span>
-            )}
-            <div
-              ref={(node) => {
-                editorRef.current = node;
-                if (node && document.activeElement !== node) {
-                  const clean = sanitizeNoteHtml(activeNote?.content ?? '');
-                  if (node.innerHTML !== clean) node.innerHTML = clean;
-                }
-              }}
-              contentEditable
-              suppressContentEditableWarning
-              role="textbox"
-              aria-multiline="true"
-              aria-label="Menu bar scratchbook editor"
-              onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
-              onClick={(e) => handleAntinoteEditorClick(e, editorRef.current, scheduleSave)}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
+        <motion.div
+          key={activeNote?.id ?? 'blank'}
+          initial={{ opacity: 0, x: slideDir * 18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          className="relative min-h-[225px]"
+        >
+          {!plainText && (
+            <span
+              aria-hidden="true"
               className={cn(
-                'clarity-note-editor min-h-[225px] w-full bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
+                'pointer-events-none absolute left-0 top-0 text-muted-foreground/45 select-none',
                 font === 'serif'
                   ? 'font-serif text-[15px] leading-[1.65]'
                   : font === 'comic'
                     ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.6]'
                     : 'font-sans text-[13.5px] leading-[1.6]',
               )}
-            />
-          </motion.div>
-        </AnimatePresence>
+            >
+              Jot anything... ~list, ~to-do, swipe ⇄, or paste image
+            </span>
+          )}
+          <div
+            ref={(node) => {
+              editorRef.current = node;
+              if (node && document.activeElement !== node) {
+                const clean = sanitizeNoteHtml(activeNote?.content ?? '');
+                if (node.innerHTML !== clean) node.innerHTML = clean;
+              }
+            }}
+            contentEditable
+            suppressContentEditableWarning
+            role="textbox"
+            aria-multiline="true"
+            aria-label="Menu bar scratchbook editor"
+            onBeforeInput={(e) => handleAntinoteBeforeInput(e, editorRef.current, scheduleSave)}
+            onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
+            onClick={(e) => handleAntinoteEditorClick(e, editorRef.current, scheduleSave)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            className={cn(
+              'clarity-note-editor min-h-[225px] w-full bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
+              font === 'serif'
+                ? 'font-serif text-[15px] leading-[1.65]'
+                : font === 'comic'
+                  ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.6]'
+                  : 'font-sans text-[13.5px] leading-[1.6]',
+            )}
+          />
+        </motion.div>
       </div>
 
       {/* Antinote-style Pagination Dots & Quiet Status Footer */}
@@ -605,20 +640,31 @@ function CompactScratchbook() {
           </button>
 
           <div className="flex items-center gap-1 px-1">
-            {scratchNotes.slice(0, 7).map((n, idx) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => goToIndex(idx)}
-                title={n.title || `Note ${idx + 1}`}
-                className={cn(
-                  'h-1.5 rounded-full transition-all cursor-pointer',
-                  idx === activeIndex
-                    ? 'w-3.5 bg-[#6b1d3a] dark:bg-[#f5c2d4]'
-                    : 'w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60',
-                )}
-              />
-            ))}
+            {(() => {
+              const maxDots = 7;
+              const total = scratchNotes.length;
+              const start =
+                total <= maxDots
+                  ? 0
+                  : Math.max(0, Math.min(activeIndex - Math.floor(maxDots / 2), total - maxDots));
+              return scratchNotes.slice(start, start + maxDots).map((n, offset) => {
+                const idx = start + offset;
+                return (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => goToIndex(idx)}
+                    title={n.title || `Note ${idx + 1}`}
+                    className={cn(
+                      'h-1.5 rounded-full transition-all cursor-pointer',
+                      idx === activeIndex
+                        ? 'w-3.5 bg-[#6b1d3a] dark:bg-[#f5c2d4]'
+                        : 'w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60',
+                    )}
+                  />
+                );
+              });
+            })()}
             {scratchNotes.length === 0 && (
               <span className="h-1.5 w-3.5 rounded-full bg-[#6b1d3a] dark:bg-[#f5c2d4]" />
             )}

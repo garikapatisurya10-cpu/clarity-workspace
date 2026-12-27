@@ -24,6 +24,7 @@ import { useWorkspace } from '@/data/DataProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
 import {
+  handleAntinoteBeforeInput,
   handleAntinoteEditorClick,
   handleAntinotePaste,
   tryHandleAntinoteCommandKey,
@@ -77,6 +78,15 @@ export function ScratchbookPage() {
   const lastSwipeRef = useRef(0);
   const typingTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{ noteId: string | null; html: string } | null>(null);
+  const notesMapRef = useRef<Map<string, ScratchNote>>(new Map());
+  const activeNoteIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const map = new Map<string, ScratchNote>();
+    for (const n of scratchNotes) map.set(n.id, n);
+    notesMapRef.current = map;
+  }, [scratchNotes]);
 
   const filteredNotes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -97,6 +107,7 @@ export function ScratchbookPage() {
 
   // Sync editor DOM cleanly when switching notes
   useEffect(() => {
+    activeNoteIdRef.current = activeNote?.id ?? null;
     const clean = sanitizeNoteHtml(activeNote?.content ?? '');
     setDraftHtml(clean);
     if (editorRef.current && editorRef.current.innerHTML !== clean) {
@@ -106,6 +117,42 @@ export function ScratchbookPage() {
       setSelectedId(activeNote.id);
     }
   }, [activeNote?.id]);
+
+  const flushPendingSave = async () => {
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    pendingSaveRef.current = null;
+    const now = new Date().toISOString();
+    const existing = pending.noteId ? notesMapRef.current.get(pending.noteId) : undefined;
+    if (existing) {
+      await saveScratchNote({
+        ...existing,
+        title: deriveTitle(pending.html),
+        content: pending.html,
+        updatedAt: now,
+      });
+    } else if (extractPlainText(pending.html)) {
+      const note: ScratchNote = {
+        id: pending.noteId ?? createId(),
+        title: deriveTitle(pending.html),
+        content: pending.html,
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      notesMapRef.current.set(note.id, note);
+      await saveScratchNote(note);
+      if (!activeNoteIdRef.current) {
+        activeNoteIdRef.current = note.id;
+        setSelectedId(note.id);
+      }
+    }
+    setSaveState('saved');
+  };
 
   const switchFont = (next: WritingFont) => {
     setFont(next);
@@ -117,6 +164,7 @@ export function ScratchbookPage() {
   };
 
   const handleCreateNote = async () => {
+    await flushPendingSave();
     const now = new Date().toISOString();
     const note: ScratchNote = {
       id: createId(),
@@ -126,6 +174,8 @@ export function ScratchbookPage() {
       createdAt: now,
       updatedAt: now,
     };
+    notesMapRef.current.set(note.id, note);
+    activeNoteIdRef.current = note.id;
     await saveScratchNote(note);
     setSelectedId(note.id);
     setDraftHtml('');
@@ -137,37 +187,19 @@ export function ScratchbookPage() {
 
   const scheduleSave = (rawHtml: string) => {
     const clean = sanitizeNoteHtml(rawHtml);
+    const targetId = activeNoteIdRef.current;
     setDraftHtml(clean);
     setIsTyping(true);
     setSaveState('saving');
+    pendingSaveRef.current = { noteId: targetId, html: clean };
 
     if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
     typingTimerRef.current = window.setTimeout(() => setIsTyping(false), 1800);
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(async () => {
-      const now = new Date().toISOString();
-      if (activeNote) {
-        await saveScratchNote({
-          ...activeNote,
-          title: deriveTitle(clean),
-          content: clean,
-          updatedAt: now,
-        });
-      } else if (extractPlainText(clean)) {
-        const note: ScratchNote = {
-          id: createId(),
-          title: deriveTitle(clean),
-          content: clean,
-          pinned: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await saveScratchNote(note);
-        setSelectedId(note.id);
-      }
-      setSaveState('saved');
-    }, 350);
+    saveTimerRef.current = window.setTimeout(() => {
+      void flushPendingSave();
+    }, 320);
   };
 
   const applyFormat = (cmd: 'bold' | 'italic' | 'underline' | 'strikeThrough') => {
@@ -239,17 +271,25 @@ export function ScratchbookPage() {
           swipeAccumRef.current = 0;
         }, 160);
 
-        if (swipeAccumRef.current >= 46) {
+        if (swipeAccumRef.current >= 28) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
-            setSelectedId(scratchNotes[activeIndex + 1].id);
+            void flushPendingSave();
+            const next = scratchNotes[activeIndex + 1];
+            activeNoteIdRef.current = next.id;
+            setSelectedId(next.id);
+          } else {
+            void handleCreateNote();
           }
-        } else if (swipeAccumRef.current <= -46) {
+        } else if (swipeAccumRef.current <= -28) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex > 0) {
-            setSelectedId(scratchNotes[activeIndex - 1].id);
+            void flushPendingSave();
+            const prev = scratchNotes[activeIndex - 1];
+            activeNoteIdRef.current = prev.id;
+            setSelectedId(prev.id);
           }
         }
       }
@@ -559,7 +599,8 @@ export function ScratchbookPage() {
               role="textbox"
               aria-multiline="true"
               aria-label="Scratchbook note editor"
-              onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
+              onBeforeInput={(e) => handleAntinoteBeforeInput(e, editorRef.current, scheduleSave)}
+            onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
               onClick={(e) => handleAntinoteEditorClick(e, editorRef.current, scheduleSave)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
