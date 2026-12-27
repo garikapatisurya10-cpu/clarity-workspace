@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-latest
+    # Temporarily using macos-14 while macos-latest runner pool is congested; switch back to macos-latest when clear
+    runs-on: macos-14
     steps:
       - name: Checkout
         uses: actions/checkout@v4
