@@ -25,7 +25,6 @@ import {
   MilestonesIcon,
   ScratchbookIcon,
   TasksIcon,
-  TimeIcon,
 } from '@/components/brand/SectionIcons';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { cn } from '@/lib/utils';
@@ -43,7 +42,6 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'habits', label: 'Habits', shortLabel: 'Habits', icon: HabitsIcon },
   { id: 'milestones', label: 'Milestones', shortLabel: 'Goals', icon: MilestonesIcon },
   { id: 'events', label: 'Events', shortLabel: 'Events', icon: EventsIcon },
-  { id: 'time', label: 'Smart Notes', shortLabel: 'Smart', icon: TimeIcon },
   { id: 'scratchbook', label: 'Scratchbook', shortLabel: 'Notes', icon: ScratchbookIcon },
 ];
 

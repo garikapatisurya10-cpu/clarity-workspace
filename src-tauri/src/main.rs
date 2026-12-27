@@ -641,39 +641,33 @@ fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<Stri
 }
 
 #[cfg(target_os = "macos")]
-fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> {
-    use objc2::rc::Retained;
-    use objc2::runtime::{AnyClass, AnyObject, Bool};
+fn vision_ocr_pass(
+    handler: &objc2::runtime::AnyObject,
+    req_cls: &objc2::runtime::AnyClass,
+    recognition_level: isize,
+) -> Result<Vec<String>, String> {
     use objc2::msg_send;
-    use objc2_foundation::{NSArray, NSDictionary, NSError, NSString};
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2_foundation::{NSArray, NSError, NSString};
 
     unsafe {
-        let handler_cls = AnyClass::get(c"VNImageRequestHandler")
-            .ok_or_else(|| "Vision framework unavailable on this macOS version.".to_string())?;
-        let req_cls = AnyClass::get(c"VNRecognizeTextRequest")
-            .ok_or_else(|| "VNRecognizeTextRequest unavailable.".to_string())?;
-
-        let empty_opts: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::new();
-        let handler_alloc: *mut AnyObject = msg_send![handler_cls, alloc];
-        let handler_ptr: *mut AnyObject =
-            msg_send![handler_alloc, initWithData: data, options: &*empty_opts];
-        let handler = Retained::from_raw(handler_ptr)
-            .ok_or_else(|| "Could not decode image data for OCR.".to_string())?;
-
         let req_alloc: *mut AnyObject = msg_send![req_cls, alloc];
         let req_ptr: *mut AnyObject = msg_send![req_alloc, init];
         let req = Retained::from_raw(req_ptr)
             .ok_or_else(|| "Could not create OCR request.".to_string())?;
 
-        // VNRequestTextRecognitionLevelAccurate = 0
-        let _: () = msg_send![&*req, setRecognitionLevel: 0_isize];
-        let _: () = msg_send![&*req, setUsesLanguageCorrection: Bool::YES];
+        // VNRequestTextRecognitionLevelFast = 1 (~150-400ms on Apple Neural Engine),
+        // VNRequestTextRecognitionLevelAccurate = 0 (fallback only if Fast finds nothing).
+        let _: () = msg_send![&*req, setRecognitionLevel: recognition_level];
+        // Disable dictionary language correction so alphanumeric codes/numbers stay exact and fast
+        let _: () = msg_send![&*req, setUsesLanguageCorrection: Bool::NO];
 
         let req_ref: &AnyObject = &req;
         let requests = NSArray::from_slice(&[req_ref]);
 
         let mut err_ptr: *mut NSError = std::ptr::null_mut();
-        let ok: Bool = msg_send![&*handler, performRequests: &*requests, error: &mut err_ptr];
+        let ok: Bool = msg_send![handler, performRequests: &*requests, error: &mut err_ptr];
         if !ok.as_bool() {
             return Err("Apple Vision OCR failed to process the image.".into());
         }
@@ -696,6 +690,35 @@ fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> 
                     }
                 }
             }
+        }
+        Ok(lines)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSDictionary, NSString};
+
+    unsafe {
+        let handler_cls = AnyClass::get(c"VNImageRequestHandler")
+            .ok_or_else(|| "Vision framework unavailable on this macOS version.".to_string())?;
+        let req_cls = AnyClass::get(c"VNRecognizeTextRequest")
+            .ok_or_else(|| "VNRecognizeTextRequest unavailable.".to_string())?;
+
+        let empty_opts: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::new();
+        let handler_alloc: *mut AnyObject = msg_send![handler_cls, alloc];
+        let handler_ptr: *mut AnyObject =
+            msg_send![handler_alloc, initWithData: data, options: &*empty_opts];
+        let handler = Retained::from_raw(handler_ptr)
+            .ok_or_else(|| "Could not decode image data for OCR.".to_string())?;
+
+        // Fast Neural Engine pass first; fall back to Accurate only if Fast returns empty
+        let mut lines = vision_ocr_pass(&handler, req_cls, 1_isize)?;
+        if lines.is_empty() {
+            lines = vision_ocr_pass(&handler, req_cls, 0_isize)?;
         }
 
         let joined = lines.join("\n").trim().to_string();

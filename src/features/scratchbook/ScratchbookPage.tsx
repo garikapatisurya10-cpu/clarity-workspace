@@ -31,6 +31,7 @@ import {
   tryHandleAntinoteCommandKey,
 } from '@/lib/antinoteCommands';
 import { cn, createId } from '@/lib/utils';
+import { SmartResultsBar } from './SmartResultsBar';
 import type { ScratchNote } from '@/types/models';
 
 type WritingFont = 'serif' | 'sans' | 'comic';
@@ -40,7 +41,7 @@ const GRID_STORAGE_KEY = 'clarity-scratch-grid';
 function deriveTitle(html: string): string {
   const plain = html
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(div|p)>/gi, '\n')
+    .replace(/<\/?(?:div|p|li)[^>]*>/gi, '\n')
     .replace(/<[^>]*>/g, '');
   const firstLine = plain
     .split('\n')
@@ -658,6 +659,9 @@ export function ScratchbookPage() {
             />
           </div>
         </div>
+
+        {/* Automatic Live Smart Outputs (Time Zones, Dates, Math, Months) */}
+        <SmartResultsBar html={draftHtml} />
 
         {/* Quiet status bar */}
         <div

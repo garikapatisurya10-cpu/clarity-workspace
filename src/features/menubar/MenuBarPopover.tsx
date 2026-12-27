@@ -37,26 +37,24 @@ import {
   EventsIcon,
   ScratchbookIcon,
   TasksIcon,
-  TimeIcon,
 } from '@/components/brand/SectionIcons';
-import { TimeConversionPad } from '@/features/time/TimeConversionPad';
+import { SmartResultsBar } from '@/features/scratchbook/SmartResultsBar';
 import { CompactCalendar } from './CompactCalendar';
 import type { ScratchNote } from '@/types/models';
 
-type MenuTab = 'tasks' | 'scratchbook' | 'calendar' | 'time';
+type MenuTab = 'tasks' | 'scratchbook' | 'calendar';
 type WritingFont = 'serif' | 'sans' | 'comic';
 
 const TAB_STORAGE_KEY = 'clarity-menubar-tab';
 const FONT_STORAGE_KEY = 'clarity-scratch-font';
 const GRID_STORAGE_KEY = 'clarity-scratch-grid';
 
-const TAB_ORDER: MenuTab[] = ['tasks', 'scratchbook', 'calendar', 'time'];
+const TAB_ORDER: MenuTab[] = ['tasks', 'scratchbook', 'calendar'];
 
 const HEADER_GRADIENTS: Record<MenuTab, { from: string; to: string }> = {
   tasks: { from: '#1e3a8a', to: '#172e6e' },
   scratchbook: { from: '#6b1d3a', to: '#52152c' },
   calendar: { from: '#854d0e', to: '#6b3d0a' },
-  time: { from: '#5c3a21', to: '#462b18' },
 };
 
 interface TauriGlobal {
@@ -81,7 +79,8 @@ function loadSavedTab(): MenuTab {
   try {
     const raw = localStorage.getItem(TAB_STORAGE_KEY);
     if (raw === 'events') return 'calendar';
-    if (raw === 'tasks' || raw === 'scratchbook' || raw === 'calendar' || raw === 'time') {
+    if (raw === 'time') return 'scratchbook';
+    if (raw === 'tasks' || raw === 'scratchbook' || raw === 'calendar') {
       return raw;
     }
   } catch {
@@ -93,7 +92,7 @@ function loadSavedTab(): MenuTab {
 function deriveNoteTitle(html: string): string {
   const plain = html
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(div|p)>/gi, '\n')
+    .replace(/<\/?(?:div|p|li)[^>]*>/gi, '\n')
     .replace(/<[^>]*>/g, '');
   const firstLine = plain
     .split('\n')
@@ -672,6 +671,9 @@ function CompactScratchbook() {
         </motion.div>
       </div>
 
+      {/* Automatic Live Smart Outputs (Time Zones, Dates, Math, Months) */}
+      <SmartResultsBar html={draftHtml} compact />
+
       {/* Antinote-style Pagination Dots & Quiet Status Footer */}
       <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-card/45 px-2.5 py-1.5 text-[10px] text-muted-foreground">
         <div className="flex items-center gap-1">
@@ -803,9 +805,9 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
       .catch(() => {});
     tauri.event
       .listen('menubar-open-smart-notes', () => {
-        setTabState('time');
+        setTabState('scratchbook');
         try {
-          localStorage.setItem(TAB_STORAGE_KEY, 'time');
+          localStorage.setItem(TAB_STORAGE_KEY, 'scratchbook');
         } catch {
           // ignore
         }
@@ -954,7 +956,6 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     { id: 'tasks', label: 'Tasks', Icon: TasksIcon },
     { id: 'scratchbook', label: 'Notes', Icon: ScratchbookIcon },
     { id: 'calendar', label: 'Calendar', Icon: EventsIcon },
-    { id: 'time', label: 'Smart', Icon: TimeIcon },
   ];
 
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
@@ -1031,7 +1032,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
             </svg>
           </div>
 
-          <div className="relative z-10 flex items-center justify-between gap-2">
+          <div className="relative z-10 flex h-7 items-center justify-between gap-2">
             {/* Dynamic Logo + Section Title */}
             <div className="flex min-w-0 items-center gap-2">
               <ClarityLogoMark
@@ -1106,8 +1107,8 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
           </div>
         </div>
 
-        {/* Color-Coded 4-Tab Bar with Framer Motion layoutId Spring */}
-        <div className="grid grid-cols-4 gap-1 border-b border-border/70 bg-card/60 px-2 py-1.5 backdrop-blur-sm">
+        {/* Color-Coded 3-Tab Bar with Framer Motion layoutId Spring */}
+        <div className="grid grid-cols-3 gap-1 border-b border-border/70 bg-card/60 px-2 py-1.5 backdrop-blur-sm">
           {tabs.map(({ id, label, Icon }) => {
             const active = tab === id;
             const sectionTheme = SECTION_THEMES[id === 'calendar' ? 'events' : id];
@@ -1146,25 +1147,25 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -slideDir * 16 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className={cn(
-                'h-full w-full overflow-y-auto overscroll-contain',
-                tab === 'scratchbook' ? 'p-2' : 'p-3',
-              )}
+              className="h-full w-full overflow-hidden p-2"
             >
               {tab === 'tasks' && (
-                <div className="space-y-2.5">
-                  <form onSubmit={handleAddTask} className="flex gap-1.5">
+                <div className="flex h-full flex-col overflow-hidden rounded-xl border border-border/80 bg-card/85 shadow-2xs">
+                  <form
+                    onSubmit={handleAddTask}
+                    className="flex gap-1.5 border-b border-border/60 bg-card/55 p-2"
+                  >
                     <input
                       value={quickTask}
                       onChange={(e) => setQuickTask(e.target.value)}
                       placeholder={`Quick add to ${activeSpace}...`}
-                      className="h-8.5 flex-1 rounded-xl border border-border/80 bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/65 shadow-2xs focus:border-[#1e3a8a]/50 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/15 dark:focus:border-[#93b4f8]/50"
+                      className="h-8 flex-1 rounded-lg border border-border/80 bg-background/85 px-2.5 text-xs text-foreground placeholder:text-muted-foreground/65 shadow-2xs focus:border-[#1e3a8a]/50 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/15 dark:focus:border-[#93b4f8]/50"
                     />
                     <button
                       type="submit"
                       disabled={!quickTask.trim()}
                       className={cn(
-                        'inline-flex h-8.5 w-8.5 items-center justify-center rounded-xl transition-all disabled:opacity-35 active:scale-95 cursor-pointer',
+                        'inline-flex h-8 w-8 items-center justify-center rounded-lg transition-all disabled:opacity-35 active:scale-95 cursor-pointer',
                         SECTION_THEMES.tasks.ctaClass,
                       )}
                       title="Add task"
@@ -1172,6 +1173,8 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                       <Plus className="h-4 w-4" />
                     </button>
                   </form>
+
+                  <div className="flex-1 space-y-2 overflow-y-auto overscroll-contain p-2">
 
                   {openTasks.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-9 text-center">
@@ -1321,14 +1324,13 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                       </AnimatePresence>
                     </div>
                   )}
+                  </div>
                 </div>
               )}
 
               {tab === 'scratchbook' && <CompactScratchbook />}
 
               {tab === 'calendar' && <CompactCalendar events={events} />}
-
-              {tab === 'time' && <TimeConversionPad compact autoFocus={standalone} />}
             </motion.div>
           </AnimatePresence>
         </div>

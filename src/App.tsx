@@ -14,7 +14,6 @@ import { MilestonesPage } from '@/features/milestones/MilestonesPage';
 import { MilestoneDetailPage } from '@/features/milestones/MilestoneDetailPage';
 import { EventsPage } from '@/features/events/EventsPage';
 import { EventDetailPage } from '@/features/events/EventDetailPage';
-import { TimeConversionPage } from '@/features/time/TimeConversionPage';
 import { ScratchbookPage } from '@/features/scratchbook/ScratchbookPage';
 import { MenuBarPopover } from '@/features/menubar/MenuBarPopover';
 import type { AppSection } from '@/types/models';
@@ -121,8 +120,7 @@ function WorkspaceApp() {
           ) : (
             <EventsPage onOpenEvent={openEventDetail} />
           ))}
-        {section === 'time' && <TimeConversionPage />}
-        {section === 'scratchbook' && <ScratchbookPage />}
+        {(section === 'scratchbook' || section === 'time') && <ScratchbookPage />}
       </AppShell>
 
       {/* Floating macOS Menu Bar Widget Preview */}

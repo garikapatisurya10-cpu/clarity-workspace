@@ -3,6 +3,7 @@ import { Calendar as CalendarIcon, Check, Copy, Eraser, Loader2, Sparkles } from
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { toast } from 'sonner';
 import { askLocalLlm, evaluateSmartNoteLine, type SmartNoteResult } from '@/lib/smartNotes';
+import { ocrMacClipboardImage, ocrPastedImageBlob } from '@/lib/noteOcr';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { cn } from '@/lib/utils';
 
@@ -143,6 +144,55 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
     }
   };
 
+  const insertAtCursor = (inserted: string) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setText((prev) => (prev ? `${prev}\n${inserted}` : inserted));
+      return;
+    }
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? start;
+    const next = el.value.slice(0, start) + inserted + el.value.slice(end);
+    setText(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + inserted.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imageItem = items.find((item) => item.type.startsWith('image/'));
+    const plain = e.clipboardData?.getData('text/plain') ?? '';
+
+    if (imageItem || !plain) {
+      e.preventDefault();
+      const toastId = toast.loading('Reading text from image...');
+      try {
+        let extracted = await ocrMacClipboardImage();
+        if (!extracted && imageItem) {
+          const blob = imageItem.getAsFile();
+          if (blob) extracted = await ocrPastedImageBlob(blob);
+        }
+        if (extracted) {
+          insertAtCursor(extracted);
+          toast.success('Extracted text from image', { id: toastId });
+        } else {
+          toast.dismiss(toastId);
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : typeof err === 'string'
+              ? err
+              : 'Could not read text from image';
+        toast.error(msg, { id: toastId });
+      }
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (!preferences.localAiEnabled) return;
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -260,6 +310,7 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={handleKeyDown}
+          onPaste={(e) => void handlePaste(e)}
           spellCheck={false}
           placeholder={
             '9AM India to Germany\n27 Dec 2026\nnext thursday\n15% of 4800\nJanuary\nWhat is the capital of Brazil?'

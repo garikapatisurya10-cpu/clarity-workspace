@@ -371,11 +371,18 @@ export async function handleAntinotePaste(
 
   if (imageItem) {
     e.preventDefault();
-    const blob = imageItem.getAsFile();
-    if (!blob) return;
     const toastId = toast.loading('Reading text from image...');
     try {
-      const extracted = await ocrPastedImageBlob(blob);
+      // Zero-copy native macOS NSPasteboard read first (skips 20MB Base64 IPC!)
+      let extracted = await ocrMacClipboardImage();
+      if (!extracted) {
+        const blob = imageItem.getAsFile();
+        if (!blob) {
+          toast.dismiss(toastId);
+          return;
+        }
+        extracted = await ocrPastedImageBlob(blob);
+      }
       editorEl?.focus();
       document.execCommand('insertText', false, extracted);
       if (editorEl) onChanged(editorEl.innerHTML);

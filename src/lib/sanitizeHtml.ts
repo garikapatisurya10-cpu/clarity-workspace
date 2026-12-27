@@ -77,3 +77,33 @@ export function extractPlainText(html: string): string {
   const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
   return (doc.body.textContent ?? '').trim();
 }
+
+/**
+ * Extracts individual plain-text lines from Scratchbook HTML (preserving line breaks
+ * across <div>, <p>, <li>, <br> and stripping list/todo badges so `1. 15% of 4800`
+ * or `☐ 9AM India to Germany` resolves automatically).
+ */
+export function extractNoteLines(html: string): string[] {
+  if (!html) return [];
+  const withBreaks = html
+    .replace(/<span[^>]*data-(?:num|todo)="[^"]*"[^>]*>[\s\S]*?<\/span>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?(?:div|p|li)[^>]*>/gi, '\n');
+
+  if (typeof DOMParser === 'undefined') {
+    return withBreaks
+      .replace(/<[^>]*>/g, '')
+      .replace(/\u00a0/g, ' ')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+  }
+
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${withBreaks}</div>`, 'text/html');
+  const text = (doc.body.textContent ?? '').replace(/\u00a0/g, ' ');
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+}

@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { CalendarEvent } from '@/types/models';
 import { cn } from '@/lib/utils';
@@ -19,21 +25,6 @@ const MONTH_NAMES = [
   'October',
   'November',
   'December',
-] as const;
-
-const SHORT_MONTHS = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
 ] as const;
 
 interface CalendarCell {
@@ -128,12 +119,13 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const swipeAccumRef = useRef(0);
-  const swipeTimerRef = useRef<number | null>(null);
-  const lastSwipeRef = useRef(0);
+  const swipeResetRef = useRef<number | null>(null);
+  const gestureLockedRef = useRef(false);
+  const lastEventTsRef = useRef(0);
 
   const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
 
-  // Index events by exact ISO and by recurring MM-DD so event dots show across any year
+  // Index events by exact ISO and recurring MM-DD so event dots show across any year
   const eventMap = useMemo(() => {
     const exact = new Map<string, CalendarEvent[]>();
     const yearly = new Map<string, CalendarEvent[]>();
@@ -166,10 +158,9 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
     setViewMonth(next.getMonth());
   };
 
-  const jumpToYear = (targetYear: number) => {
-    if (targetYear === viewYear) return;
-    setSlideDir(targetYear > viewYear ? 1 : -1);
-    setViewYear(targetYear);
+  const stepYear = (delta: number) => {
+    setSlideDir(delta >= 0 ? 1 : -1);
+    setViewYear((y) => y + delta);
   };
 
   const jumpToToday = () => {
@@ -181,7 +172,7 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
     setSelectedIso(todayIso);
   };
 
-  // Smooth two-finger horizontal swipe between months (light friction matching Scratchbook)
+  // Momentum-locked horizontal swipe: 1 trackpad gesture = strictly 1 month
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -191,22 +182,31 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
       if (absX > absY && absX > 1) {
         e.preventDefault();
         e.stopPropagation();
+
         const nowTs = Date.now();
-        if (nowTs - lastSwipeRef.current < 420) return;
+        // Reset gesture lock only after trackpad momentum has paused (> 240ms gap)
+        if (nowTs - lastEventTsRef.current > 240) {
+          gestureLockedRef.current = false;
+          swipeAccumRef.current = 0;
+        }
+        lastEventTsRef.current = nowTs;
+
+        if (swipeResetRef.current) window.clearTimeout(swipeResetRef.current);
+        swipeResetRef.current = window.setTimeout(() => {
+          gestureLockedRef.current = false;
+          swipeAccumRef.current = 0;
+        }, 260);
+
+        if (gestureLockedRef.current) return;
 
         swipeAccumRef.current += e.deltaX;
-        if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
-        swipeTimerRef.current = window.setTimeout(() => {
+        if (swipeAccumRef.current >= 72) {
           swipeAccumRef.current = 0;
-        }, 190);
-
-        if (swipeAccumRef.current >= 48) {
-          swipeAccumRef.current = 0;
-          lastSwipeRef.current = nowTs;
+          gestureLockedRef.current = true;
           stepMonth(1);
-        } else if (swipeAccumRef.current <= -48) {
+        } else if (swipeAccumRef.current <= -72) {
           swipeAccumRef.current = 0;
-          lastSwipeRef.current = nowTs;
+          gestureLockedRef.current = true;
           stepMonth(-1);
         }
       }
@@ -214,25 +214,31 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheel);
-      if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
+      if (swipeResetRef.current) window.clearTimeout(swipeResetRef.current);
     };
   }, [viewYear, viewMonth]);
 
-  const isViewingLastYear = viewYear === currentYear - 1;
-  const isViewingThisYear = viewYear === currentYear;
   const isViewingTodayMonth = viewYear === currentYear && viewMonth === currentMonth;
-
   const selectedEvents = getEventsForIso(selectedIso);
   const monthKey = `${viewYear}-${viewMonth}`;
 
   return (
     <div
       ref={containerRef}
-      className="flex h-full flex-col justify-between rounded-xl border border-border/80 bg-card/85 p-3 shadow-2xs"
+      className="flex h-full flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card/85 shadow-2xs"
     >
-      {/* Top Month Navigation Header */}
-      <div>
-        <div className="flex items-center justify-between gap-2">
+      {/* Clean Single-Row Header: << Prev Year | < Prev Month | Month Year | > Next Month | >> Next Year */}
+      <div className="flex items-center justify-between gap-1 border-b border-border/60 bg-card/55 px-2.5 py-2">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => stepYear(-1)}
+            title={`Previous year (${MONTH_NAMES[viewMonth]} ${viewYear - 1})`}
+            aria-label="Previous year"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
+          >
+            <ChevronsLeft className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => stepMonth(-1)}
@@ -240,24 +246,26 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
             aria-label="Previous month"
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-3.5 w-3.5" />
           </button>
+        </div>
 
-          <div className="min-w-0 flex-1 overflow-hidden text-center">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={monthKey}
-                initial={{ opacity: 0, x: slideDir * 14 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -slideDir * 14 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="text-[14px] font-bold tracking-tight text-foreground tabular-nums"
-              >
-                {MONTH_NAMES[viewMonth]} {viewYear}
-              </motion.div>
-            </AnimatePresence>
-          </div>
+        <div className="min-w-0 flex-1 overflow-hidden text-center">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={monthKey}
+              initial={{ opacity: 0, x: slideDir * 14 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -slideDir * 14 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="text-[13.5px] font-bold tracking-tight text-foreground tabular-nums"
+            >
+              {MONTH_NAMES[viewMonth]} {viewYear}
+            </motion.div>
+          </AnimatePresence>
+        </div>
 
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => stepMonth(1)}
@@ -265,59 +273,28 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
             aria-label="Next month"
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-3.5 w-3.5" />
           </button>
-        </div>
-
-        {/* Quick Year Comparison Strip: Same Month Last Year / This Year / Today */}
-        <div className="mt-2.5 flex items-center justify-between gap-1.5">
-          <div className="inline-flex flex-1 items-center rounded-lg border border-border/75 bg-background/70 p-0.5 text-[10.5px] font-semibold">
-            <button
-              type="button"
-              onClick={() => jumpToYear(currentYear - 1)}
-              className={cn(
-                'flex-1 rounded-md px-2 py-1 transition-all cursor-pointer tabular-nums',
-                isViewingLastYear
-                  ? 'bg-[#854d0e] text-white shadow-2xs dark:bg-[#a16207]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-              title={`Jump to ${MONTH_NAMES[viewMonth]} ${currentYear - 1}`}
-            >
-              {SHORT_MONTHS[viewMonth]} {currentYear - 1}
-            </button>
-            <button
-              type="button"
-              onClick={() => jumpToYear(currentYear)}
-              className={cn(
-                'flex-1 rounded-md px-2 py-1 transition-all cursor-pointer tabular-nums',
-                isViewingThisYear
-                  ? 'bg-[#854d0e] text-white shadow-2xs dark:bg-[#a16207]'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-              title={`Jump to ${MONTH_NAMES[viewMonth]} ${currentYear}`}
-            >
-              {SHORT_MONTHS[viewMonth]} {currentYear}
-            </button>
-          </div>
-
           <button
             type="button"
-            onClick={jumpToToday}
-            disabled={isViewingTodayMonth && selectedIso === todayIso}
-            title="Jump to Today"
-            className="inline-flex h-[28px] shrink-0 items-center gap-1 rounded-lg border border-border/75 bg-background/80 px-2 text-[10.5px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 cursor-pointer"
+            onClick={() => stepYear(1)}
+            title={`Next year (${MONTH_NAMES[viewMonth]} ${viewYear + 1})`}
+            aria-label="Next year"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <RotateCcw className="h-3 w-3" />
-            <span>Today</span>
+            <ChevronsRight className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
 
+      {/* Calendar Body */}
+      <div className="flex flex-1 flex-col justify-center px-3 py-2">
         {/* Weekday Headers */}
-        <div className="mt-3 grid grid-cols-7 gap-1 text-center">
+        <div className="grid grid-cols-7 gap-1 text-center">
           {WEEKDAYS.map((day) => (
             <div
               key={day}
-              className="py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75"
+              className="py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75"
             >
               {day}
             </div>
@@ -355,7 +332,7 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
                       }
                     }}
                     className={cn(
-                      'relative flex h-8 flex-col items-center justify-center rounded-lg text-[11.5px] tabular-nums transition-all cursor-pointer',
+                      'relative flex h-9 flex-col items-center justify-center rounded-lg text-[12px] tabular-nums transition-all cursor-pointer',
                       cell.inCurrentMonth
                         ? 'text-foreground hover:bg-accent/70'
                         : 'text-muted-foreground/35 hover:bg-accent/40',
@@ -385,8 +362,8 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
         </div>
       </div>
 
-      {/* Quiet Selected Date & Event Footer */}
-      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[10.5px]">
+      {/* Quiet Selected Date & Today Jump Footer (matches Scratchbook footer height & style) */}
+      <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-card/45 px-3 py-1.5 text-[10.5px]">
         <div className="flex min-w-0 items-center gap-1.5 text-foreground">
           <CalendarIcon className="h-3 w-3 shrink-0 text-[#854d0e] dark:text-[#e6c27a]" />
           <span className="truncate font-medium">{formatFullSelected(selectedIso)}</span>
@@ -397,9 +374,19 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
             </span>
           )}
         </div>
-        <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
-          {formatRelativeDay(selectedIso, todayIso)}
-        </span>
+        {!isViewingTodayMonth || selectedIso !== todayIso ? (
+          <button
+            type="button"
+            onClick={jumpToToday}
+            className="shrink-0 rounded-md bg-[#854d0e]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#854d0e] transition-colors hover:bg-[#854d0e]/22 dark:bg-[#e6c27a]/15 dark:text-[#fde68a] cursor-pointer"
+          >
+            Today
+          </button>
+        ) : (
+          <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
+            {formatRelativeDay(selectedIso, todayIso)}
+          </span>
+        )}
       </div>
     </div>
   );
