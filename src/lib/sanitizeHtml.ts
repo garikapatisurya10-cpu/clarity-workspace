@@ -9,6 +9,9 @@ const ALLOWED_TAGS = new Set([
   'BR',
   'DIV',
   'P',
+  'OL',
+  'UL',
+  'LI',
 ]);
 
 /**
@@ -44,6 +47,13 @@ export function sanitizeNoteHtml(input: string): string {
 
     const inner = Array.from(el.childNodes).map(walk).join('');
     if (tag === 'BR') return '<br>';
+    if (tag === 'SPAN') {
+      const todoVal = el.getAttribute('data-todo');
+      if (todoVal === '0' || todoVal === '1') {
+        return `<span data-todo="${todoVal}" contenteditable="false">${todoVal === '1' ? '☑' : '☐'}</span>`;
+      }
+      return inner;
+    }
     if (ALLOWED_TAGS.has(tag)) {
       const lower = tag.toLowerCase();
       return `<${lower}>${inner}</${lower}>`;

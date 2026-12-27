@@ -10,6 +10,7 @@ import {
   Moon,
   Pin,
   Plus,
+  Search,
   Strikethrough,
   Sun,
   Trash2,
@@ -24,6 +25,11 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { resolveEvents } from '@/lib/events';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
+import {
+  handleAntinoteEditorClick,
+  handleAntinotePaste,
+  tryHandleAntinoteCommandKey,
+} from '@/lib/antinoteCommands';
 import { cn, createId, formatShortDate, todayISO } from '@/lib/utils';
 import { ClarityLogoMark } from '@/components/brand/ClarityLogo';
 import {
@@ -109,6 +115,8 @@ function CompactScratchbook() {
   const [slideDir, setSlideDir] = useState(1);
   const [draftHtml, setDraftHtml] = useState('');
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [font, setFont] = useState<WritingFont>(() => {
     try {
       const saved = localStorage.getItem(FONT_STORAGE_KEY);
@@ -205,15 +213,15 @@ function CompactScratchbook() {
         e.stopPropagation();
 
         const now = Date.now();
-        if (now - lastSwipeRef.current < 360) return;
+        if (now - lastSwipeRef.current < 300) return;
 
         swipeAccumRef.current += e.deltaX;
         if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
         swipeTimerRef.current = window.setTimeout(() => {
           swipeAccumRef.current = 0;
-        }, 160);
+        }, 220);
 
-        if (swipeAccumRef.current >= 42) {
+        if (swipeAccumRef.current >= 28) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
@@ -222,7 +230,7 @@ function CompactScratchbook() {
             // Swipe past last non-empty note -> create fresh Antinote card
             void handleCreateNote();
           }
-        } else if (swipeAccumRef.current <= -42) {
+        } else if (swipeAccumRef.current <= -28) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex > 0) {
@@ -276,9 +284,15 @@ function CompactScratchbook() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (tryHandleAntinoteCommandKey(e, editorRef.current, scheduleSave)) {
+      return;
+    }
     if (e.metaKey || e.ctrlKey) {
       const key = e.key.toLowerCase();
-      if (key === 'b') {
+      if (key === 'f' || key === 'k') {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      } else if (key === 'b') {
         e.preventDefault();
         applyFormat('bold');
       } else if (key === 'i') {
@@ -295,13 +309,18 @@ function CompactScratchbook() {
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const plain = e.clipboardData.getData('text/plain');
-    document.execCommand('insertText', false, plain);
-    if (editorRef.current) {
-      scheduleSave(editorRef.current.innerHTML);
-    }
+    void handleAntinotePaste(e, editorRef.current, scheduleSave);
   };
+
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return scratchNotes;
+    return scratchNotes.filter(
+      (n) =>
+        n.title.toLowerCase().includes(q) ||
+        extractPlainText(n.content).toLowerCase().includes(q),
+    );
+  }, [scratchNotes, searchQuery]);
 
   const handleTogglePin = async () => {
     if (!activeNote) return;
@@ -403,6 +422,24 @@ function CompactScratchbook() {
             ))}
           </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((o) => !o);
+              setSearchQuery('');
+            }}
+            title="Search all notes (Cmd+F)"
+            aria-label="Search all notes"
+            className={cn(
+              'rounded-md p-1 transition-colors hover:bg-accent cursor-pointer',
+              searchOpen
+                ? 'bg-[#6b1d3a]/15 text-[#6b1d3a] dark:bg-[#88254a]/40 dark:text-[#f5c2d4]'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <Search className="h-3 w-3" />
+          </button>
+
           {activeNote && (
             <button
               type="button"
@@ -427,15 +464,86 @@ function CompactScratchbook() {
         </div>
       </div>
 
+      {/* Global Search Drawer across all notes */}
+      <AnimatePresence initial={false}>
+        {searchOpen && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden border-b border-border/70 bg-card/85 backdrop-blur-md"
+          >
+            <div className="p-2">
+              <div className="relative flex items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3 w-3 text-muted-foreground" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search all notes..."
+                  autoFocus
+                  className="h-7 w-full rounded-lg border border-border/80 bg-background pl-7 pr-7 text-[11px] text-foreground placeholder:text-muted-foreground/65 focus:outline-none focus:ring-1 focus:ring-[#6b1d3a]/40"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  }}
+                  className="absolute right-1.5 rounded p-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+              <div className="mt-1.5 max-h-[120px] space-y-0.5 overflow-y-auto">
+                {searchResults.length === 0 ? (
+                  <p className="py-2 text-center text-[10.5px] text-muted-foreground">
+                    No matching notes
+                  </p>
+                ) : (
+                  searchResults.map((n) => {
+                    const snippet = extractPlainText(n.content).slice(0, 56);
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(n.id);
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                        }}
+                        className={cn(
+                          'flex w-full flex-col items-start rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent cursor-pointer',
+                          n.id === activeNote?.id && 'bg-secondary/80',
+                        )}
+                      >
+                        <span className="w-full truncate text-[11px] font-semibold text-foreground">
+                          {n.title || 'Untitled note'}
+                        </span>
+                        {snippet && (
+                          <span className="w-full truncate text-[10px] text-muted-foreground">
+                            {snippet}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Antinote Dot-Grid Paper Canvas with smooth note flip */}
       <div className="clarity-dot-grid relative flex-1 overflow-y-auto overscroll-contain px-4 py-3 select-text">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeNote?.id ?? 'blank'}
-            initial={{ opacity: 0, x: slideDir * 14 }}
+            initial={{ opacity: 0, x: slideDir * 22 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -slideDir * 14 }}
-            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, x: -slideDir * 22 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 34 }}
             className="relative min-h-[225px]"
           >
             {!plainText && (
@@ -450,7 +558,7 @@ function CompactScratchbook() {
                       : 'font-sans text-[13.5px] leading-[1.6]',
                 )}
               >
-                Jot anything... swipe ⇄ for notes
+                Jot anything... ~list, ~to-do, swipe ⇄, or paste image
               </span>
             )}
             <div
@@ -467,10 +575,11 @@ function CompactScratchbook() {
               aria-multiline="true"
               aria-label="Menu bar scratchbook editor"
               onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
+              onClick={(e) => handleAntinoteEditorClick(e, editorRef.current, scheduleSave)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               className={cn(
-                'min-h-[225px] w-full bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
+                'clarity-note-editor min-h-[225px] w-full bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
                 font === 'serif'
                   ? 'font-serif text-[15px] leading-[1.65]'
                   : font === 'comic'

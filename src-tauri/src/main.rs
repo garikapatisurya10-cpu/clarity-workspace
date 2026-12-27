@@ -155,19 +155,32 @@ mod macos_panel {
     }
 }
 
-fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) -> f64 {
+fn position_menubar_window(
+    app: &tauri::AppHandle,
+    win: &WebviewWindow,
+    click_pos: Option<PhysicalPosition<f64>>,
+) -> f64 {
     let scale = win.scale_factor().unwrap_or(2.0);
     let win_w = 404.0;
     let margin = 10.0;
     let mut arrow_x = win_w / 2.0;
 
-    if let Some(pos) = click_pos {
-        let click_logical_x = pos.x / scale;
-        let click_logical_y = pos.y / scale;
+    // Always prefer the exact bounding rect center of the Clarity tray icon
+    // so clicking at an angle OR pressing Option+C always points dead-center to our icon!
+    let tray_anchor: Option<(f64, f64)> = app
+        .tray_by_id("clarity-tray")
+        .and_then(|tray| tray.rect().ok().flatten())
+        .map(|rect| {
+            let pos = rect.position.to_logical::<f64>(scale);
+            let size = rect.size.to_logical::<f64>(scale);
+            (pos.x + size.width / 2.0, pos.y + size.height)
+        });
 
-        let mut target_x = click_logical_x - (win_w / 2.0);
-        // Align popover caret tip directly under the macOS menu bar
-        let target_y = (click_logical_y + 1.0).max(24.0);
+    let anchor = tray_anchor.or_else(|| click_pos.map(|p| (p.x / scale, (p.y / scale).max(24.0))));
+
+    if let Some((anchor_x, anchor_bottom_y)) = anchor {
+        let mut target_x = anchor_x - (win_w / 2.0);
+        let target_y = (anchor_bottom_y + 1.0).max(24.0);
 
         if let Ok(Some(monitor)) = win.current_monitor() {
             let m_pos = monitor.position();
@@ -179,8 +192,8 @@ fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPositi
             target_x = target_x.max(margin);
         }
 
-        // Exact X position of the tray icon relative to the popover's left edge
-        arrow_x = (click_logical_x - target_x).clamp(36.0, win_w - 36.0);
+        // Exact X position of the tray icon center relative to the popover's left edge
+        arrow_x = (anchor_x - target_x).clamp(32.0, win_w - 32.0);
 
         let _ = win.set_position(LogicalPosition::new(target_x, target_y));
     } else if let Ok(Some(monitor)) = win.current_monitor() {
@@ -194,8 +207,12 @@ fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPositi
     arrow_x
 }
 
-fn show_menubar(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) {
-    let arrow_x = position_menubar_window(win, click_pos);
+fn show_menubar(
+    app: &tauri::AppHandle,
+    win: &WebviewWindow,
+    click_pos: Option<PhysicalPosition<f64>>,
+) {
+    let arrow_x = position_menubar_window(app, win, click_pos);
     PANEL_VISIBLE.store(true, Ordering::SeqCst);
     let _ = win.emit("menubar-open", serde_json::json!({ "arrowX": arrow_x }));
 
@@ -233,7 +250,7 @@ fn toggle_menubar_window(app: &tauri::AppHandle, click_pos: Option<PhysicalPosit
         if PANEL_VISIBLE.load(Ordering::SeqCst) {
             hide_menubar(&win);
         } else {
-            show_menubar(&win, click_pos);
+            show_menubar(app, &win, click_pos);
         }
     }
 }
@@ -623,12 +640,115 @@ fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<Stri
         .ok_or_else(|| "Empty response from local LLM.".into())
 }
 
+#[tauri::command]
+async fn ocr_image_base64(base64_image: String) -> Result<String, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = base64_image;
+        return Err("Offline Vision OCR is currently supported on macOS.".into());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            use std::io::Write;
+            let tmp_dir = std::env::temp_dir().join("clarity-ocr");
+            let _ = std::fs::create_dir_all(&tmp_dir);
+            let stamp = now_ms();
+            let b64_path = tmp_dir.join(format!("img-{stamp}.b64"));
+            let img_path = tmp_dir.join(format!("img-{stamp}.png"));
+
+            std::fs::write(&b64_path, base64_image.as_bytes())
+                .map_err(|e| format!("Failed to stage image: {e}"))?;
+
+            let decode = std::process::Command::new("/usr/bin/base64")
+                .args([
+                    "-D",
+                    "-i",
+                    b64_path.to_str().unwrap_or(""),
+                    "-o",
+                    img_path.to_str().unwrap_or(""),
+                ])
+                .status()
+                .map_err(|e| format!("Base64 decode failed: {e}"))?;
+            let _ = std::fs::remove_file(&b64_path);
+            if !decode.success() {
+                let _ = std::fs::remove_file(&img_path);
+                return Err("Could not decode pasted image.".into());
+            }
+
+            let swift_code = r#"
+import Foundation
+import Vision
+import AppKit
+
+let args = CommandLine.arguments
+guard args.count > 1,
+      let img = NSImage(contentsOfFile: args[1]),
+      let cgImg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fputs("Failed to load image\n", stderr)
+    exit(1)
+}
+
+let req = VNRecognizeTextRequest()
+req.recognitionLevel = .accurate
+req.usesLanguageCorrection = true
+
+let handler = VNImageRequestHandler(cgImage: cgImg, options: [:])
+do {
+    try handler.perform([req])
+    let lines = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+    print(lines.joined(separator: "\n"))
+} catch {
+    fputs("OCR error: \(error)\n", stderr)
+    exit(1)
+}
+"#;
+
+            let mut child = std::process::Command::new("/usr/bin/swift")
+                .args(["-", img_path.to_str().unwrap_or("")])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| {
+                    let _ = std::fs::remove_file(&img_path);
+                    format!("Apple Vision OCR unavailable: {e}")
+                })?;
+
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(swift_code.as_bytes());
+            }
+
+            let out = child.wait_with_output().map_err(|e| {
+                let _ = std::fs::remove_file(&img_path);
+                format!("OCR process failed: {e}")
+            })?;
+            let _ = std::fs::remove_file(&img_path);
+
+            if !out.status.success() {
+                return Err("Could not read text from the pasted image.".into());
+            }
+
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if text.is_empty() {
+                return Err("No text or numbers detected in the pasted image.".into());
+            }
+            Ok(text)
+        })
+        .await
+        .map_err(|e| format!("OCR task error: {e}"))?
+    }
+}
+
 fn open_menubar_smart_notes(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("menubar") {
         let _ = win.emit("menubar-open-smart-notes", ());
         if !PANEL_VISIBLE.load(Ordering::SeqCst) {
-            show_menubar(&win, None);
+            show_menubar(app, &win, None);
         } else {
+            let arrow_x = position_menubar_window(app, &win, None);
+            let _ = win.emit("menubar-open", serde_json::json!({ "arrowX": arrow_x }));
             #[cfg(target_os = "macos")]
             macos_panel::show_panel_smoothly(&win);
         }
@@ -642,7 +762,8 @@ fn main() {
             check_for_updates,
             install_update,
             detect_local_llm,
-            ask_local_llm
+            ask_local_llm,
+            ocr_image_base64
         ])
         .setup(|app| {
             // Register global shortcut Option+C (Alt+C) to open Menu Bar directly to Smart Notes
@@ -678,7 +799,7 @@ fn main() {
 
             let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
 
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("clarity-tray")
                 .icon(tray_icon)
                 .icon_as_template(true)
                 .menu(&menu)

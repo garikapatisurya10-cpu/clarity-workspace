@@ -23,6 +23,11 @@ import {
 import { useWorkspace } from '@/data/DataProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
+import {
+  handleAntinoteEditorClick,
+  handleAntinotePaste,
+  tryHandleAntinoteCommandKey,
+} from '@/lib/antinoteCommands';
 import { cn, createId } from '@/lib/utils';
 import type { ScratchNote } from '@/types/models';
 
@@ -174,6 +179,9 @@ export function ScratchbookPage() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (tryHandleAntinoteCommandKey(e, editorRef.current, scheduleSave)) {
+      return;
+    }
     if (e.metaKey || e.ctrlKey) {
       const key = e.key.toLowerCase();
       if (key === 'b') {
@@ -192,14 +200,9 @@ export function ScratchbookPage() {
     }
   };
 
-  // Plain-text paste guardrail (strips foreign HTML formatting cleanly)
+  // Image paste -> Apple Vision OCR; text paste -> plain-text guardrail
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const plain = e.clipboardData.getData('text/plain');
-    document.execCommand('insertText', false, plain);
-    if (editorRef.current) {
-      scheduleSave(editorRef.current.innerHTML);
-    }
+    void handleAntinotePaste(e, editorRef.current, scheduleSave);
   };
 
   const handleTogglePin = async (note: ScratchNote) => {
@@ -546,7 +549,7 @@ export function ScratchbookPage() {
                       : 'font-sans text-[15.5px] leading-[1.78]',
                 )}
               >
-                Write a thought, an idea, or something to remember...
+                Write a thought... try ~list, ~to-do, or paste an image for OCR
               </span>
             )}
             <div
@@ -557,10 +560,11 @@ export function ScratchbookPage() {
               aria-multiline="true"
               aria-label="Scratchbook note editor"
               onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
+              onClick={(e) => handleAntinoteEditorClick(e, editorRef.current, scheduleSave)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
               className={cn(
-                'min-h-[65vh] w-full flex-1 bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
+                'clarity-note-editor min-h-[65vh] w-full flex-1 bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
                 font === 'serif'
                   ? 'font-serif text-[19px] leading-[1.82] tracking-[-0.005em]'
                   : font === 'comic'
