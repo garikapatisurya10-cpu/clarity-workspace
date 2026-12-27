@@ -16,6 +16,7 @@ import { EventsPage } from '@/features/events/EventsPage';
 import { EventDetailPage } from '@/features/events/EventDetailPage';
 import { ScratchbookPage } from '@/features/scratchbook/ScratchbookPage';
 import { MenuBarPopover } from '@/features/menubar/MenuBarPopover';
+import { SpacePinPrompt } from '@/components/settings/SpacePinPrompt';
 import type { AppSection } from '@/types/models';
 
 function WorkspaceApp() {
@@ -124,6 +125,7 @@ function WorkspaceApp() {
       </AppShell>
 
       {/* Floating macOS Menu Bar Widget Preview */}
+      <SpacePinPrompt />
       <AnimatePresence>
         {menuBarOpen && preferences.menuBarWidgetEnabled && (
           <motion.div

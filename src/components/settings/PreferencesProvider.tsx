@@ -10,6 +10,9 @@ export interface AppPreferences {
   localLlmEndpoint: string;
   localLlmModel: string;
   globalShortcutEnabled: boolean;
+  masterPin: string;
+  personalPin: string;
+  workPin: string;
 }
 
 const PREFS_KEY = 'clarity-preferences';
@@ -24,6 +27,9 @@ const DEFAULT_PREFS: AppPreferences = {
   localLlmEndpoint: 'http://127.0.0.1:1234/v1/chat/completions',
   localLlmModel: '',
   globalShortcutEnabled: true,
+  masterPin: '',
+  personalPin: '',
+  workPin: '',
 };
 
 interface PreferencesContextValue {
@@ -31,6 +37,10 @@ interface PreferencesContextValue {
   updatePreferences: (patch: Partial<AppPreferences>) => void;
   activeSpace: WorkspaceSpace;
   setActiveSpace: (space: WorkspaceSpace) => void;
+  pendingSpaceSwitch: WorkspaceSpace | null;
+  requestSpaceSwitch: (space: WorkspaceSpace) => void;
+  confirmSpaceSwitch: (pin: string) => boolean;
+  cancelSpaceSwitch: () => void;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
@@ -66,6 +76,9 @@ function loadPreferences(): AppPreferences {
         typeof parsed.globalShortcutEnabled === 'boolean'
           ? parsed.globalShortcutEnabled
           : DEFAULT_PREFS.globalShortcutEnabled,
+      masterPin: typeof parsed.masterPin === 'string' ? parsed.masterPin : '',
+      personalPin: typeof parsed.personalPin === 'string' ? parsed.personalPin : '',
+      workPin: typeof parsed.workPin === 'string' ? parsed.workPin : '',
     };
   } catch {
     return DEFAULT_PREFS;
@@ -87,6 +100,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   const [activeSpace, setActiveSpaceState] = useState<WorkspaceSpace>(() =>
     loadActiveSpace(loadPreferences().workProfileEnabled),
   );
+  const [pendingSpaceSwitch, setPendingSpaceSwitch] = useState<WorkspaceSpace | null>(null);
 
   // Sync space & preferences across tabs / windows (including Tauri Menu Bar window)
   useEffect(() => {
@@ -170,6 +184,44 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
     }
   }, []);
 
+  const requestSpaceSwitch = useCallback(
+    (target: WorkspaceSpace) => {
+      if (target === activeSpace) return;
+      const requiredPin =
+        target === 'personal' ? preferences.personalPin.trim() : preferences.workPin.trim();
+      if (!requiredPin) {
+        setActiveSpace(target);
+        return;
+      }
+      setPendingSpaceSwitch(target);
+    },
+    [activeSpace, preferences.personalPin, preferences.workPin, setActiveSpace],
+  );
+
+  const confirmSpaceSwitch = useCallback(
+    (pin: string): boolean => {
+      if (!pendingSpaceSwitch) return false;
+      const clean = pin.trim();
+      const requiredPin =
+        pendingSpaceSwitch === 'personal'
+          ? preferences.personalPin.trim()
+          : preferences.workPin.trim();
+      const masterPin = preferences.masterPin.trim();
+      if (clean === requiredPin || (masterPin && clean === masterPin)) {
+        const target = pendingSpaceSwitch;
+        setPendingSpaceSwitch(null);
+        setActiveSpace(target);
+        return true;
+      }
+      return false;
+    },
+    [pendingSpaceSwitch, preferences.personalPin, preferences.workPin, preferences.masterPin, setActiveSpace],
+  );
+
+  const cancelSpaceSwitch = useCallback(() => {
+    setPendingSpaceSwitch(null);
+  }, []);
+
   return (
     <PreferencesContext.Provider
       value={{
@@ -177,6 +229,10 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         updatePreferences,
         activeSpace: preferences.workProfileEnabled ? activeSpace : 'personal',
         setActiveSpace,
+        pendingSpaceSwitch,
+        requestSpaceSwitch,
+        confirmSpaceSwitch,
+        cancelSpaceSwitch,
       }}
     >
       {children}

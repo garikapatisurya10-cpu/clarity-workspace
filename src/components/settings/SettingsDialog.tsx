@@ -6,11 +6,14 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  KeyRound,
   Loader2,
+  Lock,
   Monitor,
   Moon,
   PanelTop,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
@@ -75,7 +78,101 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [llmChecking, setLlmChecking] = useState(false);
   const [llmStatus, setLlmStatus] = useState<LocalLlmStatus | null>(null);
+  const [pinVaultUnlocked, setPinVaultUnlocked] = useState(false);
+  const [masterUnlockInput, setMasterUnlockInput] = useState('');
+  const [masterUnlockError, setMasterUnlockError] = useState('');
+  const [newMasterPin, setNewMasterPin] = useState('');
+  const [confirmMasterPin, setConfirmMasterPin] = useState('');
+  const [draftPersonalPin, setDraftPersonalPin] = useState('');
+  const [draftWorkPin, setDraftWorkPin] = useState('');
+  const [draftNextMasterPin, setDraftNextMasterPin] = useState('');
   const isDesktopApp = Boolean(getTauriCore());
+
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setPinVaultUnlocked(false);
+      setMasterUnlockInput('');
+      setMasterUnlockError('');
+      setNewMasterPin('');
+      setConfirmMasterPin('');
+      setDraftNextMasterPin('');
+    }
+    onOpenChange(nextOpen);
+  };
+
+  const handleSetupMasterPin = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newMasterPin.replace(/\D/g, '');
+    const conf = confirmMasterPin.replace(/\D/g, '');
+    if (clean.length < 4 || clean.length > 6) {
+      toast.error('Master PIN must be 4 to 6 digits');
+      return;
+    }
+    if (clean !== conf) {
+      toast.error('Master PINs do not match');
+      return;
+    }
+    updatePreferences({ masterPin: clean });
+    setDraftPersonalPin(preferences.personalPin);
+    setDraftWorkPin(preferences.workPin);
+    setDraftNextMasterPin('');
+    setNewMasterPin('');
+    setConfirmMasterPin('');
+    setPinVaultUnlocked(true);
+    toast.success('Master PIN set — you can now configure Space PINs');
+  };
+
+  const handleUnlockPinVault = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (masterUnlockInput.trim() === preferences.masterPin.trim()) {
+      setPinVaultUnlocked(true);
+      setMasterUnlockInput('');
+      setMasterUnlockError('');
+      setDraftPersonalPin(preferences.personalPin);
+      setDraftWorkPin(preferences.workPin);
+      setDraftNextMasterPin('');
+    } else {
+      setMasterUnlockError('Incorrect Master PIN');
+      setMasterUnlockInput('');
+    }
+  };
+
+  const handleSaveSpacePins = (e: React.FormEvent) => {
+    e.preventDefault();
+    const pPin = draftPersonalPin.replace(/\D/g, '');
+    const wPin = draftWorkPin.replace(/\D/g, '');
+    const mPin = draftNextMasterPin.replace(/\D/g, '');
+
+    if (pPin && (pPin.length < 4 || pPin.length > 6)) {
+      toast.error('Personal PIN must be 4 to 6 digits (or leave blank to disable)');
+      return;
+    }
+    if (wPin && (wPin.length < 4 || wPin.length > 6)) {
+      toast.error('Work PIN must be 4 to 6 digits (or leave blank to disable)');
+      return;
+    }
+    if (mPin && (mPin.length < 4 || mPin.length > 6)) {
+      toast.error('New Master PIN must be 4 to 6 digits');
+      return;
+    }
+
+    updatePreferences({
+      personalPin: pPin,
+      workPin: wPin,
+      ...(mPin ? { masterPin: mPin } : {}),
+    });
+    setDraftNextMasterPin('');
+    toast.success('Space PIN settings saved');
+  };
+
+  const handleClearAllPins = () => {
+    updatePreferences({ masterPin: '', personalPin: '', workPin: '' });
+    setPinVaultUnlocked(false);
+    setDraftPersonalPin('');
+    setDraftWorkPin('');
+    setDraftNextMasterPin('');
+    toast.success('All PIN locks removed');
+  };
 
   const handleDetectLocalLlm = async () => {
     setLlmChecking(true);
@@ -248,8 +345,8 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   ];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+      <DialogContent className="max-h-[88vh] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
@@ -310,6 +407,172 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               </div>
             </div>
           </div>
+
+          {/* Space PIN Lock (protected by Master PIN) */}
+          {preferences.workProfileEnabled && (
+            <div className="space-y-2.5 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <Lock className="h-3.5 w-3.5" />
+                  Space PIN Lock
+                </label>
+                {preferences.masterPin && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                    <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    {pinVaultUnlocked ? 'Unlocked' : 'Protected'}
+                  </span>
+                )}
+              </div>
+
+              {!preferences.masterPin ? (
+                <form
+                  onSubmit={handleSetupMasterPin}
+                  className="space-y-2 rounded-xl border border-border bg-muted/25 p-3"
+                >
+                  <p className="text-[11px] text-muted-foreground">
+                    Set a 4–6 digit <strong>Master PIN</strong> first to lock switching between
+                    Personal &amp; Work spaces (App &amp; Menu Bar).
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={newMasterPin}
+                      onChange={(e) => setNewMasterPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Master PIN (4-6)"
+                      aria-label="New Master PIN"
+                      className="h-8 rounded-lg font-mono text-xs tracking-widest"
+                    />
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={confirmMasterPin}
+                      onChange={(e) => setConfirmMasterPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Confirm PIN"
+                      aria-label="Confirm Master PIN"
+                      className="h-8 rounded-lg font-mono text-xs tracking-widest"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-full rounded-lg text-xs font-semibold"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Set Master PIN
+                  </Button>
+                </form>
+              ) : !pinVaultUnlocked ? (
+                <form
+                  onSubmit={handleUnlockPinVault}
+                  className="space-y-2 rounded-xl border border-border bg-muted/25 p-3"
+                >
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>
+                      Personal: <strong>{preferences.personalPin ? 'Locked' : 'Off'}</strong> ·
+                      Work: <strong>{preferences.workPin ? 'Locked' : 'Off'}</strong>
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={masterUnlockInput}
+                      onChange={(e) => {
+                        setMasterUnlockInput(e.target.value.replace(/\D/g, ''));
+                        setMasterUnlockError('');
+                      }}
+                      placeholder="Enter Master PIN to edit"
+                      aria-label="Enter Master PIN to unlock"
+                      className="h-8 flex-1 rounded-lg font-mono text-xs tracking-widest"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 shrink-0 rounded-lg px-3 text-xs font-semibold"
+                    >
+                      Unlock
+                    </Button>
+                  </div>
+                  {masterUnlockError && (
+                    <p className="text-[11px] font-medium text-destructive">{masterUnlockError}</p>
+                  )}
+                </form>
+              ) : (
+                <form
+                  onSubmit={handleSaveSpacePins}
+                  className="space-y-2.5 rounded-xl border border-border bg-muted/25 p-3"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-semibold text-muted-foreground">
+                        Personal PIN
+                      </label>
+                      <Input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={draftPersonalPin}
+                        onChange={(e) => setDraftPersonalPin(e.target.value.replace(/\D/g, ''))}
+                        placeholder="Off (4-6 digits)"
+                        aria-label="Personal Space PIN"
+                        className="h-8 rounded-lg font-mono text-xs tracking-widest"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-semibold text-muted-foreground">
+                        Work PIN
+                      </label>
+                      <Input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={draftWorkPin}
+                        onChange={(e) => setDraftWorkPin(e.target.value.replace(/\D/g, ''))}
+                        placeholder="Off (4-6 digits)"
+                        aria-label="Work Space PIN"
+                        className="h-8 rounded-lg font-mono text-xs tracking-widest"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-semibold text-muted-foreground">
+                      Change Master PIN (optional)
+                    </label>
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={draftNextMasterPin}
+                      onChange={(e) => setDraftNextMasterPin(e.target.value.replace(/\D/g, ''))}
+                      placeholder="Leave blank to keep current Master PIN"
+                      aria-label="Change Master PIN"
+                      className="h-8 rounded-lg font-mono text-xs tracking-widest"
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" className="h-8 flex-1 rounded-lg text-xs">
+                      Save PINs
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleClearAllPins}
+                      className="h-8 rounded-lg text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      Remove All
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Theme */}
           <div className="space-y-2 border-t border-border pt-4">

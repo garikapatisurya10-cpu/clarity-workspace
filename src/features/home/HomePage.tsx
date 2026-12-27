@@ -7,6 +7,7 @@ import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { Badge } from '@/components/ui/badge';
 import { CoverArtSurface } from '@/components/shared/CoverArt';
+import { TaskContextMenu } from '@/features/tasks/TaskContextMenu';
 import {
   EventsIcon,
   HabitsIcon,
@@ -142,24 +143,28 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-9 px-5 py-7 md:px-10 md:py-10">
-      {/* Open Editorial Header (Zero Box-in-Box) */}
+      {/* Quiet, Graceful Editorial Header */}
       <header className="space-y-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-              {formattedToday}
-              {preferences.workProfileEnabled
-                ? ` · ${activeSpace === 'work' ? 'Work Space' : 'Personal Space'}`
-                : ''}
-            </p>
-            <h1 className="font-display mt-1 text-3xl font-extrabold tracking-[-0.03em] text-foreground sm:text-[34px]">
-              {getGreeting()}, {displayName}
-            </h1>
+        <div className="space-y-1.5">
+          <h1 className="font-display text-3xl font-extrabold tracking-[-0.03em] text-foreground sm:text-[34px]">
+            {getGreeting()}, {displayName}
+          </h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+            <span className="font-medium text-foreground/75">{formattedToday}</span>
+            {preferences.workProfileEnabled && (
+              <>
+                <span className="text-border">·</span>
+                <span className="inline-flex items-center rounded-md bg-foreground/[0.06] px-2 py-0.5 text-[11.5px] font-medium text-foreground/80">
+                  {activeSpace === 'work' ? 'Work' : 'Personal'}
+                </span>
+              </>
+            )}
+            <span className="text-border">·</span>
+            <span className="tabular-nums">
+              {openTasks.length} {openTasks.length === 1 ? 'task' : 'tasks'} open
+              {habits.length > 0 ? `, ${habits.length} ${habits.length === 1 ? 'habit' : 'habits'}` : ''}
+            </span>
           </div>
-          <span className="text-xs font-semibold text-muted-foreground">
-            {openTasks.length} open {openTasks.length === 1 ? 'task' : 'tasks'} ·{' '}
-            {habits.length} {habits.length === 1 ? 'habit' : 'habits'}
-          </span>
         </div>
 
         {/* Clean Pull-Quote — No Card Wrapper */}
@@ -223,34 +228,35 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <div className="divide-y divide-border/70 border-t border-border/70">
                 <AnimatePresence initial={false}>
                   {displayTodayTasks.map((t) => (
-                    <motion.div
-                      key={t.id}
-                      layout="position"
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
-                    >
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.84 }}
-                        onClick={() => completeTask(t)}
-                        className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#1e3a8a]/50 text-transparent transition-colors hover:border-[#1e3a8a] hover:bg-[#1e3a8a]/10 hover:text-[#1e3a8a] dark:border-[#93b4f8]/50 dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
-                        title="Mark complete"
+                    <TaskContextMenu key={t.id} task={t}>
+                      <motion.div
+                        layout="position"
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                        className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      </motion.button>
-                      <span className="flex-1 truncate text-sm font-medium text-foreground">
-                        {t.title}
-                      </span>
-                      {t.dueDate && t.dueDate < today && (
-                        <Badge variant="destructive">Overdue</Badge>
-                      )}
-                      {!t.dueDate && (
-                        <span className="text-[11px] text-muted-foreground">Open</span>
-                      )}
-                    </motion.div>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.84 }}
+                          onClick={() => completeTask(t)}
+                          className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#1e3a8a]/50 text-transparent transition-colors hover:border-[#1e3a8a] hover:bg-[#1e3a8a]/10 hover:text-[#1e3a8a] dark:border-[#93b4f8]/50 dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
+                          title="Mark complete"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        </motion.button>
+                        <span className="flex-1 truncate text-sm font-medium text-foreground">
+                          {t.title}
+                        </span>
+                        {t.dueDate && t.dueDate < today && (
+                          <Badge variant="destructive">Overdue</Badge>
+                        )}
+                        {!t.dueDate && (
+                          <span className="text-[11px] text-muted-foreground">Open</span>
+                        )}
+                      </motion.div>
+                    </TaskContextMenu>
                   ))}
                 </AnimatePresence>
               </div>
@@ -275,29 +281,30 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <div className="divide-y divide-border/70 border-t border-border/70">
                 <AnimatePresence initial={false}>
                   {tomorrowTasks.map((t) => (
-                    <motion.div
-                      key={t.id}
-                      layout="position"
-                      initial={{ opacity: 0, y: -6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
-                    >
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.84 }}
-                        onClick={() => completeTask(t)}
-                        className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] cursor-pointer"
-                        title="Mark complete"
+                    <TaskContextMenu key={t.id} task={t}>
+                      <motion.div
+                        layout="position"
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                        className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      </motion.button>
-                      <span className="flex-1 truncate text-sm font-medium text-foreground">
-                        {t.title}
-                      </span>
-                      <span className="text-[11px] text-muted-foreground">Tomorrow</span>
-                    </motion.div>
+                        <motion.button
+                          type="button"
+                          whileTap={{ scale: 0.84 }}
+                          onClick={() => completeTask(t)}
+                          className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] cursor-pointer"
+                          title="Mark complete"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        </motion.button>
+                        <span className="flex-1 truncate text-sm font-medium text-foreground">
+                          {t.title}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">Tomorrow</span>
+                      </motion.div>
+                    </TaskContextMenu>
                   ))}
                 </AnimatePresence>
               </div>
@@ -330,21 +337,20 @@ export function HomePage({ onNavigate }: HomePageProps) {
                   className="mt-2 divide-y divide-border/60 overflow-hidden border-t border-border/60"
                 >
                   {completedTodayTasks.map((t) => (
-                    <div
-                      key={t.id}
-                      className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-muted-foreground transition-colors hover:bg-foreground/[0.035]"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => restoreTask(t)}
-                        title="Undo completion"
-                        className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="flex-1 truncate text-sm line-through">{t.title}</span>
-                      <span className="text-[11px]">Done</span>
-                    </div>
+                    <TaskContextMenu key={t.id} task={t}>
+                      <div className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-muted-foreground transition-colors hover:bg-foreground/[0.035]">
+                        <button
+                          type="button"
+                          onClick={() => restoreTask(t)}
+                          title="Undo completion"
+                          className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="flex-1 truncate text-sm line-through">{t.title}</span>
+                        <span className="text-[11px]">Done</span>
+                      </div>
+                    </TaskContextMenu>
                   ))}
                 </motion.div>
               )}

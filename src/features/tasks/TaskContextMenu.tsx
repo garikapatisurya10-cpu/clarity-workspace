@@ -16,10 +16,11 @@ function getTomorrowISO(): string {
 
 interface TaskContextMenuProps {
   task: Task;
+  compact?: boolean;
   children: React.ReactNode;
 }
 
-export function TaskContextMenu({ task, children }: TaskContextMenuProps) {
+export function TaskContextMenu({ task, compact = false, children }: TaskContextMenuProps) {
   const { stages, saveTask, deleteTask } = useWorkspace();
   const { triggerFeedback } = useFeedbackBurst();
 
@@ -80,37 +81,61 @@ export function TaskContextMenu({ task, children }: TaskContextMenuProps) {
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="clarity-select-content z-50 min-w-[205px] overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-2xl ring-1 ring-black/8 dark:ring-white/10">
-          <ContextMenu.Label className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+        <ContextMenu.Content
+          className={cn(
+            'clarity-select-content z-50 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-2xl ring-1 ring-black/8 dark:ring-white/10',
+            compact ? 'min-w-[170px] p-1' : 'min-w-[205px] p-1.5',
+          )}
+        >
+          <ContextMenu.Label
+            className={cn(
+              'font-bold uppercase tracking-wider text-muted-foreground',
+              compact ? 'px-2 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]',
+            )}
+          >
             Schedule
           </ContextMenu.Label>
           <ContextMenu.Item
             onSelect={() => void setDueDate(todayISO(), `Due today: "${task.title}"`)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium outline-none transition-colors hover:bg-accent focus:bg-accent"
+            className={cn(
+              'flex cursor-pointer items-center gap-2 rounded-lg font-medium outline-none transition-colors hover:bg-accent focus:bg-accent',
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
+            )}
           >
-            <Sun className="h-3.5 w-3.5 text-[#1e3a8a] dark:text-[#93b4f8]" />
+            <Sun className={cn(compact ? 'h-3 w-3' : 'h-3.5 w-3.5', 'text-[#1e3a8a] dark:text-[#93b4f8]')} />
             <span>Due Today</span>
           </ContextMenu.Item>
           <ContextMenu.Item
             onSelect={() => void setDueDate(getTomorrowISO(), `Due tomorrow: "${task.title}"`)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium outline-none transition-colors hover:bg-accent focus:bg-accent"
+            className={cn(
+              'flex cursor-pointer items-center gap-2 rounded-lg font-medium outline-none transition-colors hover:bg-accent focus:bg-accent',
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
+            )}
           >
-            <Calendar className="h-3.5 w-3.5 text-[#854d0e] dark:text-[#e6c27a]" />
+            <Calendar className={cn(compact ? 'h-3 w-3' : 'h-3.5 w-3.5', 'text-[#854d0e] dark:text-[#e6c27a]')} />
             <span>Due Tomorrow</span>
           </ContextMenu.Item>
           {task.dueDate && (
             <ContextMenu.Item
               onSelect={() => void setDueDate(null, 'Cleared due date')}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus:bg-accent"
+              className={cn(
+                'flex cursor-pointer items-center gap-2 rounded-lg font-medium text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus:bg-accent',
+                compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
+              )}
             >
-              <X className="h-3.5 w-3.5" />
+              <X className={cn(compact ? 'h-3 w-3' : 'h-3.5 w-3.5')} />
               <span>Clear Due Date</span>
             </ContextMenu.Item>
           )}
 
-          <ContextMenu.Separator className="my-1.5 h-px bg-border/80" />
+          <ContextMenu.Separator className={cn(compact ? 'my-1' : 'my-1.5', 'h-px bg-border/80')} />
 
-          <ContextMenu.Label className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <ContextMenu.Label
+            className={cn(
+              'flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted-foreground',
+              compact ? 'px-2 py-0.5 text-[9px]' : 'px-2 py-1 text-[10px]',
+            )}
+          >
             <Layers className="h-3 w-3" />
             Move Stage
           </ContextMenu.Label>
@@ -121,7 +146,8 @@ export function TaskContextMenu({ task, children }: TaskContextMenuProps) {
                 key={s.id}
                 onSelect={() => void moveStage(s.id)}
                 className={cn(
-                  'flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs font-medium outline-none transition-colors hover:bg-accent focus:bg-accent',
+                  'flex cursor-pointer items-center justify-between gap-2 rounded-lg font-medium outline-none transition-colors hover:bg-accent focus:bg-accent',
+                  compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
                   active && 'bg-secondary/70 font-semibold',
                 )}
               >
@@ -129,29 +155,35 @@ export function TaskContextMenu({ task, children }: TaskContextMenuProps) {
                   <span className={cn('h-2 w-2 rounded-full', getStageDotClass(s.color))} />
                   <span>{s.name}</span>
                 </span>
-                {active && <span className="text-[10px] text-muted-foreground">Current</span>}
+                {active && <span className="text-[9.5px] text-muted-foreground">Current</span>}
               </ContextMenu.Item>
             );
           })}
 
-          <ContextMenu.Separator className="my-1.5 h-px bg-border/80" />
+          <ContextMenu.Separator className={cn(compact ? 'my-1' : 'my-1.5', 'h-px bg-border/80')} />
 
           <ContextMenu.Item
             onSelect={() => {
               const target = isDone ? openStage : completedStage;
               if (target) void moveStage(target.id);
             }}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium outline-none transition-colors hover:bg-accent focus:bg-accent"
+            className={cn(
+              'flex cursor-pointer items-center gap-2 rounded-lg font-medium outline-none transition-colors hover:bg-accent focus:bg-accent',
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
+            )}
           >
-            <CheckCircle2 className="h-3.5 w-3.5 text-[#14532d] dark:text-[#86c9a0]" />
+            <CheckCircle2 className={cn(compact ? 'h-3 w-3' : 'h-3.5 w-3.5', 'text-[#14532d] dark:text-[#86c9a0]')} />
             <span>{isDone ? 'Undo Completion' : 'Mark Complete'}</span>
           </ContextMenu.Item>
 
           <ContextMenu.Item
             onSelect={() => void handleDelete()}
-            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10"
+            className={cn(
+              'flex cursor-pointer items-center gap-2 rounded-lg font-medium text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10',
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
+            )}
           >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className={cn(compact ? 'h-3 w-3' : 'h-3.5 w-3.5')} />
             <span>Delete Task</span>
           </ContextMenu.Item>
         </ContextMenu.Content>

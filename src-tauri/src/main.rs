@@ -657,11 +657,15 @@ fn vision_ocr_pass(
         let req = Retained::from_raw(req_ptr)
             .ok_or_else(|| "Could not create OCR request.".to_string())?;
 
-        // VNRequestTextRecognitionLevelFast = 1 (~150-400ms on Apple Neural Engine),
-        // VNRequestTextRecognitionLevelAccurate = 0 (fallback only if Fast finds nothing).
+        // VNRequestTextRecognitionLevelAccurate = 0 (Apple Neural Engine Revision 3 —
+        // accurately reads slashed monospace zeros like `v0.2.14`, small UI text, & codes).
         let _: () = msg_send![&*req, setRecognitionLevel: recognition_level];
-        // Disable dictionary language correction so alphanumeric codes/numbers stay exact and fast
+        // Disable language-model autocorrection so codes/version numbers stay exact & fast
         let _: () = msg_send![&*req, setUsesLanguageCorrection: Bool::NO];
+        // Restrict to en-US to skip slow multi-script language detection
+        let en_us = NSString::from_str("en-US");
+        let langs = NSArray::from_slice(&[&*en_us]);
+        let _: () = msg_send![&*req, setRecognitionLanguages: &*langs];
 
         let req_ref: &AnyObject = &req;
         let requests = NSArray::from_slice(&[req_ref]);
@@ -715,11 +719,8 @@ fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> 
         let handler = Retained::from_raw(handler_ptr)
             .ok_or_else(|| "Could not decode image data for OCR.".to_string())?;
 
-        // Fast Neural Engine pass first; fall back to Accurate only if Fast returns empty
-        let mut lines = vision_ocr_pass(&handler, req_cls, 1_isize)?;
-        if lines.is_empty() {
-            lines = vision_ocr_pass(&handler, req_cls, 0_isize)?;
-        }
+        // Accurate Neural Engine pass (en-US, no language correction) — fast & reliable on slashed zeros/codes
+        let lines = vision_ocr_pass(&handler, req_cls, 0_isize)?;
 
         let joined = lines.join("\n").trim().to_string();
         if joined.is_empty() {

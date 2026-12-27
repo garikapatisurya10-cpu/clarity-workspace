@@ -71,7 +71,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { resolvedTheme, setTheme } = useTheme();
-  const { preferences, activeSpace, setActiveSpace } = usePreferences();
+  const { preferences, activeSpace, requestSpaceSwitch } = usePreferences();
   const { events, milestones } = useWorkspace();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [milestonesExpanded, setMilestonesExpanded] = useState(false);
@@ -147,7 +147,7 @@ export function AppShell({
             {collapsed ? (
               <button
                 type="button"
-                onClick={() => setActiveSpace(activeSpace === 'personal' ? 'work' : 'personal')}
+                onClick={() => requestSpaceSwitch(activeSpace === 'personal' ? 'work' : 'personal')}
                 title={`Space: ${activeSpace === 'work' ? 'Work' : 'Personal'} (click to switch)`}
                 className="flex w-full items-center justify-center rounded-xl border border-border bg-card py-2 text-foreground shadow-2xs transition-colors hover:bg-accent cursor-pointer"
               >
@@ -165,7 +165,7 @@ export function AppShell({
                     <button
                       key={space}
                       type="button"
-                      onClick={() => setActiveSpace(space)}
+                      onClick={() => requestSpaceSwitch(space)}
                       className={cn(
                         'inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-bold transition-all cursor-pointer',
                         isSelected
@@ -439,7 +439,7 @@ export function AppShell({
                 <button
                   key={space}
                   type="button"
-                  onClick={() => setActiveSpace(space)}
+                  onClick={() => requestSpaceSwitch(space)}
                   className={cn(
                     'rounded-md px-2 py-0.5 capitalize transition-all cursor-pointer',
                     activeSpace === space

@@ -5,9 +5,10 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Flag,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { CalendarEvent } from '@/types/models';
+import type { CalendarEvent, Milestone } from '@/types/models';
 import { cn } from '@/lib/utils';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
@@ -104,9 +105,10 @@ function formatFullSelected(iso: string): string {
 
 interface CompactCalendarProps {
   events: CalendarEvent[];
+  milestones?: Milestone[];
 }
 
-export function CompactCalendar({ events }: CompactCalendarProps) {
+export function CompactCalendar({ events, milestones = [] }: CompactCalendarProps) {
   const now = useMemo(() => new Date(), []);
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
@@ -115,6 +117,7 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
   const [viewYear, setViewYear] = useState(currentYear);
   const [viewMonth, setViewMonth] = useState(currentMonth);
   const [selectedIso, setSelectedIso] = useState(todayIso);
+  const [hoveredIso, setHoveredIso] = useState<string | null>(null);
   const [slideDir, setSlideDir] = useState(1);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -145,10 +148,25 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
     return { exact, yearly };
   }, [events]);
 
+  const milestoneMap = useMemo(() => {
+    const map = new Map<string, Milestone[]>();
+    for (const ms of milestones) {
+      if (!ms.targetDate) continue;
+      const list = map.get(ms.targetDate) ?? [];
+      list.push(ms);
+      map.set(ms.targetDate, list);
+    }
+    return map;
+  }, [milestones]);
+
   const getEventsForIso = (iso: string): CalendarEvent[] => {
     const e1 = eventMap.exact.get(iso) ?? [];
     const e2 = eventMap.yearly.get(iso.slice(5, 10)) ?? [];
     return e2.length ? [...e1, ...e2] : e1;
+  };
+
+  const getMilestonesForIso = (iso: string): Milestone[] => {
+    return milestoneMap.get(iso) ?? [];
   };
 
   const stepMonth = (delta: number) => {
@@ -219,7 +237,9 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
   }, [viewYear, viewMonth]);
 
   const isViewingTodayMonth = viewYear === currentYear && viewMonth === currentMonth;
-  const selectedEvents = getEventsForIso(selectedIso);
+  const activeIso = hoveredIso ?? selectedIso;
+  const activeEvents = getEventsForIso(activeIso);
+  const activeMilestones = getMilestonesForIso(activeIso);
   const monthKey = `${viewYear}-${viewMonth}`;
 
   return (
@@ -316,10 +336,24 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
                 const isToday = cell.iso === todayIso;
                 const isSelected = cell.iso === selectedIso;
                 const dayEvents = getEventsForIso(cell.iso);
+                const dayMilestones = getMilestonesForIso(cell.iso);
+                const tooltipParts = [
+                  ...dayEvents.map((e) => `Event: ${e.title}`),
+                  ...dayMilestones.map((m) => `Milestone: ${m.title}`),
+                ];
                 return (
                   <button
                     key={cell.iso}
                     type="button"
+                    title={tooltipParts.length ? tooltipParts.join(' · ') : undefined}
+                    onMouseEnter={() => {
+                      if (dayEvents.length > 0 || dayMilestones.length > 0) {
+                        setHoveredIso(cell.iso);
+                      }
+                    }}
+                    onMouseLeave={() => {
+                      setHoveredIso((cur) => (cur === cell.iso ? null : cur));
+                    }}
                     onClick={() => {
                       setSelectedIso(cell.iso);
                       if (!cell.inCurrentMonth) {
@@ -344,15 +378,29 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
                     )}
                   >
                     <span>{cell.day}</span>
-                    {dayEvents.length > 0 && (
-                      <span
-                        className={cn(
-                          'absolute bottom-1 h-1 w-1 rounded-full',
-                          isToday
-                            ? 'bg-white dark:bg-slate-950'
-                            : 'bg-[#854d0e] dark:bg-[#e6c27a]',
+                    {(dayEvents.length > 0 || dayMilestones.length > 0) && (
+                      <span className="absolute bottom-1 flex items-center gap-0.5">
+                        {dayEvents.length > 0 && (
+                          <span
+                            className={cn(
+                              'h-1.5 w-1.5 rounded-full',
+                              isToday
+                                ? 'bg-white dark:bg-slate-950'
+                                : 'bg-[#d99b38] dark:bg-[#fde68a]',
+                            )}
+                          />
                         )}
-                      />
+                        {dayMilestones.length > 0 && (
+                          <span
+                            className={cn(
+                              'h-1.5 w-1.5 rotate-45 rounded-[1px]',
+                              isToday
+                                ? 'bg-rose-200 dark:bg-rose-950'
+                                : 'bg-[#b91c1c] dark:bg-[#f87171]',
+                            )}
+                          />
+                        )}
+                      </span>
                     )}
                   </button>
                 );
@@ -362,30 +410,48 @@ export function CompactCalendar({ events }: CompactCalendarProps) {
         </div>
       </div>
 
-      {/* Quiet Selected Date & Today Jump Footer (matches Scratchbook footer height & style) */}
-      <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-card/45 px-3 py-1.5 text-[10.5px]">
-        <div className="flex min-w-0 items-center gap-1.5 text-foreground">
-          <CalendarIcon className="h-3 w-3 shrink-0 text-[#854d0e] dark:text-[#e6c27a]" />
-          <span className="truncate font-medium">{formatFullSelected(selectedIso)}</span>
-          {selectedEvents.length > 0 && (
-            <span className="truncate rounded-full bg-[#854d0e]/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#854d0e] dark:bg-[#e6c27a]/15 dark:text-[#fde68a]">
-              {selectedEvents[0].title}
-              {selectedEvents.length > 1 ? ` +${selectedEvents.length - 1}` : ''}
+      {/* Quiet Selected/Hovered Date, Event & Milestone Peek Footer */}
+      <div className="flex flex-col gap-1 border-t border-border/50 bg-card/45 px-3 py-1.5 text-[10.5px]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-foreground">
+            <CalendarIcon className="h-3 w-3 shrink-0 text-[#854d0e] dark:text-[#e6c27a]" />
+            <span className="truncate font-medium">{formatFullSelected(activeIso)}</span>
+          </div>
+          {!isViewingTodayMonth || selectedIso !== todayIso ? (
+            <button
+              type="button"
+              onClick={jumpToToday}
+              className="shrink-0 rounded-md bg-[#854d0e]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#854d0e] transition-colors hover:bg-[#854d0e]/22 dark:bg-[#e6c27a]/15 dark:text-[#fde68a] cursor-pointer"
+            >
+              Today
+            </button>
+          ) : (
+            <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
+              {formatRelativeDay(activeIso, todayIso)}
             </span>
           )}
         </div>
-        {!isViewingTodayMonth || selectedIso !== todayIso ? (
-          <button
-            type="button"
-            onClick={jumpToToday}
-            className="shrink-0 rounded-md bg-[#854d0e]/12 px-1.5 py-0.5 text-[10px] font-semibold text-[#854d0e] transition-colors hover:bg-[#854d0e]/22 dark:bg-[#e6c27a]/15 dark:text-[#fde68a] cursor-pointer"
-          >
-            Today
-          </button>
-        ) : (
-          <span className="shrink-0 font-medium text-muted-foreground tabular-nums">
-            {formatRelativeDay(selectedIso, todayIso)}
-          </span>
+        {(activeEvents.length > 0 || activeMilestones.length > 0) && (
+          <div className="flex flex-wrap items-center gap-1">
+            {activeEvents.slice(0, 2).map((ev) => (
+              <span
+                key={ev.id}
+                className="inline-flex max-w-[160px] items-center gap-1 truncate rounded-full bg-[#854d0e]/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#854d0e] dark:bg-[#e6c27a]/15 dark:text-[#fde68a]"
+              >
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#d99b38] dark:bg-[#fde68a]" />
+                <span className="truncate">{ev.title}</span>
+              </span>
+            ))}
+            {activeMilestones.slice(0, 2).map((ms) => (
+              <span
+                key={ms.id}
+                className="inline-flex max-w-[160px] items-center gap-1 truncate rounded-full bg-[#7f1d1d]/12 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#991b1b] dark:bg-[#f87171]/15 dark:text-[#fca5a5]"
+              >
+                <Flag className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">{ms.title}</span>
+              </span>
+            ))}
+          </div>
         )}
       </div>
     </div>

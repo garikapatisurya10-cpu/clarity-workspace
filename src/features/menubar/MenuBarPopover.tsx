@@ -39,6 +39,8 @@ import {
   TasksIcon,
 } from '@/components/brand/SectionIcons';
 import { SmartResultsBar } from '@/features/scratchbook/SmartResultsBar';
+import { TaskContextMenu } from '@/features/tasks/TaskContextMenu';
+import { SpacePinPrompt } from '@/components/settings/SpacePinPrompt';
 import { CompactCalendar } from './CompactCalendar';
 import type { ScratchNote } from '@/types/models';
 
@@ -758,8 +760,8 @@ function CompactScratchbook() {
 }
 
 export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverProps) {
-  const { tasks, stages, events, saveTask, deleteTask } = useWorkspace();
-  const { preferences, activeSpace, setActiveSpace } = usePreferences();
+  const { tasks, stages, events, milestones, saveTask, deleteTask } = useWorkspace();
+  const { preferences, activeSpace, requestSpaceSwitch } = usePreferences();
   const { theme, cycleTheme } = useTheme();
 
   const [tab, setTabState] = useState<MenuTab>(() => loadSavedTab());
@@ -1001,7 +1003,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
       {/* Main Popover Surface */}
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 text-foreground transition-colors duration-300',
+          'relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 text-foreground transition-colors duration-300',
           activeTheme.canvasBgClass,
           standalone
             ? 'shadow-[0_18px_42px_-12px_rgba(0,0,0,0.3)] dark:shadow-[0_22px_48px_-10px_rgba(0,0,0,0.7)] ring-1 ring-black/6 dark:ring-white/10'
@@ -1051,8 +1053,8 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                       activeTheme.fontClass,
                       'truncate leading-none text-white',
                       tab === 'scratchbook'
-                        ? 'text-[19px] tracking-[0.06em]'
-                        : 'text-[15px] font-bold tracking-[-0.02em]',
+                        ? 'text-[18px] tracking-[0.05em]'
+                        : 'text-[17px] font-bold tracking-[-0.015em]',
                     )}
                   >
                     {headerLabel}
@@ -1069,7 +1071,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                     <button
                       key={space}
                       type="button"
-                      onClick={() => setActiveSpace(space)}
+                      onClick={() => requestSpaceSwitch(space)}
                       className={cn(
                         'rounded-md px-2 py-0.5 capitalize transition-all cursor-pointer',
                         activeSpace === space
@@ -1193,61 +1195,62 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                           const stage = stages.find((s) => s.id === task.stageId);
                           const isOverdue = Boolean(task.dueDate && task.dueDate < today);
                           return (
-                            <motion.div
-                              key={task.id}
-                              layout="position"
-                              initial={{ opacity: 0, y: -8, scale: 0.98 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              exit={{
-                                opacity: 0,
-                                x: 16,
-                                height: 0,
-                                paddingTop: 0,
-                                paddingBottom: 0,
-                                marginBottom: 0,
-                                overflow: 'hidden',
-                              }}
-                              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                              className="group flex items-center gap-2.5 rounded-xl border border-transparent bg-card/75 px-2.5 py-2 shadow-2xs transition-colors hover:border-border/80 hover:bg-card"
-                            >
-                              <motion.button
-                                type="button"
-                                whileTap={{ scale: 0.82 }}
-                                onClick={() => handleToggleTaskComplete(task.id)}
-                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
-                                title="Complete task"
+                            <TaskContextMenu key={task.id} task={task} compact>
+                              <motion.div
+                                layout="position"
+                                initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                                animate={{ opacity: 1, y: 0, scale: 1 }}
+                                exit={{
+                                  opacity: 0,
+                                  x: 16,
+                                  height: 0,
+                                  paddingTop: 0,
+                                  paddingBottom: 0,
+                                  marginBottom: 0,
+                                  overflow: 'hidden',
+                                }}
+                                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                                className="group flex items-center gap-2.5 rounded-xl border border-transparent bg-card/75 px-2.5 py-2 shadow-2xs transition-colors hover:border-border/80 hover:bg-card"
                               >
-                                <CheckCircle2 className="h-3 w-3" />
-                              </motion.button>
-                              <span className="flex-1 truncate text-xs font-medium text-foreground">
-                                {task.title}
-                              </span>
-                              {stage && (
-                                <span className="hidden shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground sm:inline-block">
-                                  {stage.name}
-                                </span>
-                              )}
-                              {task.dueDate && (
-                                <span
-                                  className={cn(
-                                    'shrink-0 text-[10px] font-medium tabular-nums',
-                                    isOverdue
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : 'text-muted-foreground',
-                                  )}
+                                <motion.button
+                                  type="button"
+                                  whileTap={{ scale: 0.82 }}
+                                  onClick={() => handleToggleTaskComplete(task.id)}
+                                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
+                                  title="Complete task"
                                 >
-                                  {formatShortDate(task.dueDate)}
+                                  <CheckCircle2 className="h-3 w-3" />
+                                </motion.button>
+                                <span className="flex-1 truncate text-xs font-medium text-foreground">
+                                  {task.title}
                                 </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteTask(task.id)}
-                                title="Delete task"
-                                className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </motion.div>
+                                {stage && (
+                                  <span className="hidden shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground sm:inline-block">
+                                    {stage.name}
+                                  </span>
+                                )}
+                                {task.dueDate && (
+                                  <span
+                                    className={cn(
+                                      'shrink-0 text-[10px] font-medium tabular-nums',
+                                      isOverdue
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-muted-foreground',
+                                    )}
+                                  >
+                                    {formatShortDate(task.dueDate)}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTask(task.id)}
+                                  title="Delete task"
+                                  className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </motion.div>
+                            </TaskContextMenu>
                           );
                         })}
                       </AnimatePresence>
@@ -1280,43 +1283,44 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                           >
                             <AnimatePresence initial={false}>
                               {completedTasks.slice(0, 10).map((task) => (
-                                <motion.div
-                                  key={task.id}
-                                  layout="position"
-                                  initial={{ opacity: 0, y: -4 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  exit={{
-                                    opacity: 0,
-                                    x: -14,
-                                    height: 0,
-                                    paddingTop: 0,
-                                    paddingBottom: 0,
-                                    overflow: 'hidden',
-                                  }}
-                                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                                  className="group flex items-center gap-2.5 rounded-xl bg-card/45 px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-card/80"
-                                >
-                                  <motion.button
-                                    type="button"
-                                    whileTap={{ scale: 0.82 }}
-                                    onClick={() => handleToggleTaskComplete(task.id)}
-                                    title="Undo completion"
-                                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
+                                <TaskContextMenu key={task.id} task={task} compact>
+                                  <motion.div
+                                    layout="position"
+                                    initial={{ opacity: 0, y: -4 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{
+                                      opacity: 0,
+                                      x: -14,
+                                      height: 0,
+                                      paddingTop: 0,
+                                      paddingBottom: 0,
+                                      overflow: 'hidden',
+                                    }}
+                                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                                    className="group flex items-center gap-2.5 rounded-xl bg-card/45 px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-card/80"
                                   >
-                                    <CheckCircle2 className="h-3 w-3" />
-                                  </motion.button>
-                                  <span className="flex-1 truncate text-xs line-through">
-                                    {task.title}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteTask(task.id)}
-                                    title="Delete task"
-                                    className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </button>
-                                </motion.div>
+                                    <motion.button
+                                      type="button"
+                                      whileTap={{ scale: 0.82 }}
+                                      onClick={() => handleToggleTaskComplete(task.id)}
+                                      title="Undo completion"
+                                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="h-3 w-3" />
+                                    </motion.button>
+                                    <span className="flex-1 truncate text-xs line-through">
+                                      {task.title}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteTask(task.id)}
+                                      title="Delete task"
+                                      className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </motion.div>
+                                </TaskContextMenu>
                               ))}
                             </AnimatePresence>
                           </motion.div>
@@ -1330,10 +1334,13 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
 
               {tab === 'scratchbook' && <CompactScratchbook />}
 
-              {tab === 'calendar' && <CompactCalendar events={events} />}
+              {tab === 'calendar' && <CompactCalendar events={events} milestones={milestones} />}
             </motion.div>
           </AnimatePresence>
         </div>
+
+        {/* In-panel Space Switch PIN Lock Overlay */}
+        <SpacePinPrompt inline />
       </div>
     </motion.div>
   );
