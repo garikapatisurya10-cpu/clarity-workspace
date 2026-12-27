@@ -67,7 +67,7 @@ export function EventsPage({ onOpenEvent }: EventsPageProps) {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-5 py-6 md:px-8 md:py-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-6 md:px-8 md:py-8">
       {/* Option B + Organic Bristle Wave Header Band */}
       <SectionHeaderBand
         colorFrom="#854d0e"

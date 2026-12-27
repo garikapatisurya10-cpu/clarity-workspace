@@ -1,125 +1,144 @@
 # Clarity — Technical Requirements & Architecture Document (TRD)
 
-**Version:** 0.2.0  
-**Architecture Style:** Offline-First Static SPA / PWA + Repository Pattern + Multi-Platform Native Shells
+**Version:** `v0.2.16`  
+**Repository:** `https://github.com/garikapatisurya10-cpu/clarity-workspace`  
+**Live PWA:** `https://garikapatisurya10-cpu.github.io/clarity-workspace/`  
 
 ---
 
-## 1. Technology Stack
+## 1. Tech Stack Overview
 
-| Layer | Library / Tool | Version | Purpose |
-| :--- | :--- | :--- | :--- |
-| **UI Framework** | React + TypeScript | 19.x / 5.7 | Strictly typed component architecture |
-| **Build & Bundler** | Vite | 6.x | Fast HMR, static `dist/` output for Web/PWA/Tauri/Capacitor |
-| **Styling** | Tailwind CSS v4 (`@tailwindcss/vite`) | 4.x | Token-based Light/Dark theming & responsive layout |
-| **Accessible Primitives** | Radix UI (`dialog`, `select`, `popover`, `checkbox`, `switch`, `slot`) | Latest | Zero native `<select>` or `<input type="date">`; keyboard & screen-reader safe |
-| **Motion** | Framer Motion + CSS Keyframes | 12.x | Spring pills, modal/sheet transitions, full-page celebrations, Organic Bristle Wave |
-| **Drag & Drop** | `@dnd-kit/core`, `@dnd-kit/sortable` | 6.x / 10.x | Mouse & touch-friendly Kanban drag-and-drop |
-| **Local Database** | Dexie.js (IndexedDB) | 4.x | Structured offline storage with dual isolated databases |
-| **Toasts** | Sonner | 2.x | Minimalist macOS-style status notifications |
-| **PWA** | `vite-plugin-pwa` (Workbox) | 0.21.x | Offline precaching (`dist/sw.js`) & `manifest.webmanifest` |
-| **macOS Native Shell** | Tauri v2 (`src-tauri/`) | 2.x | Native `.dmg` / `.app` + macOS Menu Bar `TrayIconBuilder` |
-| **Testing** | Vitest | 5.x | Fast unit tests for core logic, sanitization, and PWA readiness |
+| Layer | Technology | Purpose |
+| :--- | :--- | :--- |
+| **UI Framework** | React 19 + TypeScript 5 | Component architecture & strict static typing |
+| **Build & Bundler** | Vite 6 + `vite-plugin-pwa` | Sub-3s production builds + offline PWA Service Worker |
+| **Styling & Motion** | Tailwind CSS v4 + Framer Motion | Grounded color-coded design system, dark/light themes, spring animations |
+| **Accessible Primitives** | Radix UI (`Dialog`, `Popover`, `Select`, `Switch`, `ContextMenu`) | Keyboard-accessible overlays & right-click menus |
+| **Icons & Toasts** | `lucide-react`, `sonner` | Crisp iconography & non-blocking Undo/status toasts |
+| **Local Persistence** | Dexie.js (IndexedDB) + `localStorage` + `BroadcastChannel` | Zero-latency offline storage with cross-window sync |
+| **Desktop Runtime** | Tauri v2 (Rust) + `objc2` Cocoa/AppKit/Vision bindings | Lightweight (~12 MB) native macOS `.app` & `.dmg` |
+| **Testing** | Vitest (`npm test`) | Unit tests for core logic, Smart Notes parser, and PWA config |
 
 ---
 
-## 2. High-Level System Architecture
+## 2. Repository Map
 
-```mermaid
-flowchart TD
-    subgraph Client["React 19 + TypeScript SPA (dist/)"]
-        Prefs["PreferencesProvider (localStorage + BroadcastChannel)"]
-        Theme["ThemeProvider (Light / Dark / System)"]
-        Burst["FeedbackBurstProvider (Full-Page Quotes & Confetti)"]
-        Data["DataProvider (Reactive Workspace Context)"]
-        UI["7 Sections + /menubar Popover"]
-    end
-
-    subgraph RepoLayer["Storage Boundary (src/data/repository.ts)"]
-        Iface["DataRepository Interface"]
-        PersonalDB["IndexedDBRepository ('ClarityPersonalWorkspaceDB')"]
-        WorkDB["IndexedDBRepository ('ClarityWorkWorkspaceDB')"]
-        SupaDB["Phase 2: SupabaseRepository (Postgres + RLS)"]
-    end
-
-    subgraph Shells["Delivery Targets"]
-        PWA["GitHub Pages HTTPS PWA (Windows · macOS · iOS · Android)"]
-        Tauri["Tauri v2 macOS App (Main Window + /menubar Tray Popover)"]
-        Cap["Phase 3: Capacitor (iOS TestFlight & Android Play Store)"]
-    end
-
-    Prefs --> Data
-    Theme --> UI
-    Burst --> UI
-    Data --> UI
-    Data --> Iface
-    Iface --> PersonalDB
-    Iface --> WorkDB
-    Iface -. "Swap 1 adapter" .-> SupaDB
-    Client --> PWA
-    Client --> Tauri
-    Client -. "Same dist/ bundle" .-> Cap
+```text
+clarity-workspace/
+├── docs/
+│   ├── PRD.md                   # Product Requirements (v0.2.16)
+│   ├── TRD.md                   # This technical architecture document
+│   ├── DESIGN_SYSTEM.md         # Color palettes, typography, motion rules
+│   ├── HANDOFF_GUIDE.md         # Engineering invariants & agent onboarding
+│   └── PM_BUILD_GUIDE.md        # Non-technical PM guide to how Clarity works
+├── public/covers/               # 12 dark matte procedural .webp cover textures
+├── scripts/
+│   └── release-macos.sh         # Fast local Apple Silicon build + GitHub Release script
+├── src/
+│   ├── App.tsx                  # Root routing (Main App vs #/menubar standalone window)
+│   ├── main.tsx                 # Entrypoint + Tauri WKWebView SW cache cleanup
+│   ├── index.css                # Theme tokens, Antinote dot-grid, animation keyframes
+│   ├── types/models.ts          # Canonical TypeScript data models
+│   ├── data/
+│   │   ├── DataRepository.ts    # Storage abstraction interface (future cloud-sync boundary)
+│   │   ├── DataProvider.tsx     # React context wrapping active DataRepository
+│   │   └── indexedDbRepository.ts # Dexie v3 IndexedDB implementation (Personal & Work DBs)
+│   ├── components/
+│   │   ├── brand/               # ClarityLogo & SectionIcons (useId-scoped SVG defs)
+│   │   ├── layout/AppShell.tsx  # Collapsible desktop sidebar + mobile bottom nav
+│   │   ├── settings/            # PreferencesProvider, SettingsDialog, SpacePinPrompt
+│   │   ├── shared/              # SectionHeaderBand, CoverArt, EntityJournal, FeedbackBurst
+│   │   └── ui/                  # Reusable Radix-backed UI primitives
+│   ├── features/
+│   │   ├── home/                # HomePage
+│   │   ├── tasks/               # TasksPage, TaskListView, TaskKanbanView, TaskContextMenu
+│   │   ├── habits/              # HabitsPage, HabitCard, HabitDialog
+│   │   ├── milestones/          # MilestonesPage, MilestoneDetailPage
+│   │   ├── events/              # EventsPage, EventDetailPage
+│   │   ├── scratchbook/         # ScratchbookPage, SmartResultsBar (merged Smart Notes)
+│   │   └── menubar/             # MenuBarPopover, CompactScratchbook, CompactCalendar
+│   └── lib/
+│       ├── antinoteCommands.ts  # ~list, ~to-do, beforeinput guard, clipboard OCR paste
+│       ├── noteOcr.ts           # Tauri IPC bridge for native Vision OCR
+│       ├── sanitizeHtml.ts      # Strict HTML sanitizer + extractNoteLines()
+│       ├── smartNotes.ts        # Offline math, dates, relative days, month calendar parser
+│       ├── timeConversion.ts    # 180+ country/city IANA time zone resolver
+│       ├── events.ts            # Recurrence & countdown resolution
+│       ├── habits.ts            # 14-day analytics & streak evaluation
+│       └── sectionThemes.ts     # Color-coded palette tokens per section
+└── src-tauri/
+    ├── Cargo.toml               # Rust dependencies (tauri v2, objc2, global-shortcut)
+    ├── build.rs                 # Links macOS Vision.framework + Tauri build script
+    ├── tauri.conf.json          # App version, bundle config, main & menubar window defs
+    ├── icons/tray-icon.png      # Monochrome macOS template menu bar icon
+    └── src/main.rs              # NSPanel subclass, tray positioning, Vision OCR, updater
 ```
 
 ---
 
-## 3. Data Model & Isolation Architecture
+## 3. Data Architecture & Cloud-Sync Readiness
 
-All domain types are defined in `src/types/models.ts` using UUIDs (`crypto.randomUUID()`) and ISO-8601 date strings (`YYYY-MM-DD` for calendar dates, ISO timestamps for `createdAt`/`updatedAt`) for 1-to-1 compatibility with relational SQL tables in Phase 2.
+### 3.1 Repository Boundary (`src/data/DataRepository.ts`)
+UI components **never** access Dexie/IndexedDB directly. They call `useWorkspace()` from `DataProvider.tsx`, which delegates to a `DataRepository` instance (`personalRepository` or `workRepository`).
 
-### 3.1 Workspace Isolation
-- **Personal Workspace:** `ClarityPersonalWorkspaceDB` (IndexedDB) + `clarity-time-pad` (`localStorage`).
-- **Work Workspace:** `ClarityWorkWorkspaceDB` (IndexedDB) + `clarity-time-pad-work` (`localStorage`).
-- **Active Space Sync:** `clarity-active-space` in `localStorage` + `BroadcastChannel('clarity-workspace-sync')` ensures switching `Personal ↔ Work` in the main app immediately updates the Menu Bar popover window on the same device, while each device remembers its own active space.
+### 3.2 Core Entities (`src/types/models.ts`)
+- `WorkflowStage`: `{ id, name, color, order, isCompleted }`
+- `Task`: `{ id, title, description, subtasks[], dueDate, stageId, order, milestoneId, eventId?, completedAt, createdAt, updatedAt }`
+- `Habit`: `{ id, title, polarity ('good'|'bad'), cadence, targetCount, milestoneId, eventId?, coverId, createdAt }`
+- `HabitLog`: `{ id, habitId, date (YYYY-MM-DD), count }`
+- `Milestone`: `{ id, title, description, targetDate, completed, eventId, coverId, journalHtml, journalUpdatedAt, createdAt }`
+- `CalendarEvent`: `{ id, title, date, recurrence, notes, coverId, completed, completedAt, journalHtml, journalUpdatedAt, createdAt }`
+- `ScratchNote`: `{ id, title, content (sanitized HTML), pinned, createdAt, updatedAt }`
 
-### 3.2 IndexedDB Schema (`src/data/indexedDbRepository.ts`)
-| Table | Primary Key | Indexes |
-| :--- | :--- | :--- |
-| `stages` | `id` | `order` |
-| `tasks` | `id` | `stageId`, `milestoneId`, `dueDate`, `order` |
-| `habits` | `id` | `polarity`, `milestoneId` |
-| `habitLogs` | `id` (`${habitId}_${date}`) | `habitId`, `date`, `[habitId+date]` |
-| `milestones` | `id` | `targetDate`, `completed` |
-| `events` | `id` | `date`, `recurrence` |
-| `scratchNotes` | `id` | `pinned`, `updatedAt` |
-
-### 3.3 Core Pure Business Logic (`src/lib/`)
-- **`timeConversion.ts`:** Offline natural-language parser supporting 12h/24h times, `now`/`noon`/`midnight`, 25+ timezone abbreviations, and 80+ global cities/regions via native `Intl.DateTimeFormat` with two-pass DST-safe wall-clock-to-UTC convergence.
-- **`habits.ts`:** Period window evaluator (`daily`, Monday-start `weekly`, `monthly`) for Good/Bad habits + `computeHabit14DayAnalytics()` (14-day rolling rate, active/clean days, current streak, daily counts).
-- **`events.ts`:** Next-occurrence solver for `none`, `monthly`, and `yearly` recurrences with month-end clamping (e.g., leap-day safe).
-- **`sanitizeHtml.ts`:** Strict DOM-based HTML allowlist sanitizer (`b`, `strong`, `i`, `em`, `u`, `s`, `strike`, `br`, `div`, `p` — zero attributes, strips `<script>`, `<style>`, `<iframe>`, event handlers).
+### 3.3 Cross-Window Sync
+Main App and Menu Bar run in two separate `WKWebView` windows on the same origin (`tauri://localhost`):
+- IndexedDB is shared automatically; `DataProvider` reloads on window `focus` and `BroadcastChannel('clarity-workspace-sync')` notifications.
+- `PreferencesProvider` syncs `activeSpace` and `AppPreferences` (including PIN lock config) across windows via `localStorage` + `BroadcastChannel`.
 
 ---
 
-## 4. Multi-Platform Packaging & Routing
+## 4. Native macOS Capabilities (`src-tauri/src/main.rs`)
 
-### 4.1 Base Path Portability (`vite.config.ts`)
-- `base: process.env.VITE_BASE_PATH || '/'`
-- Local dev and Tauri desktop build at `/` (`VITE_BASE_PATH` unset).
-- GitHub Pages CI builds with `VITE_BASE_PATH=/clarity-workspace/` and copies `dist/index.html` → `dist/404.html` for SPA fallback.
-- Manifest uses relative `start_url: './'`, `scope: './'`, and PNG icons (`pwa-192.png`, `pwa-512.png`, `apple-touch-icon.png`).
-
-### 4.2 Tauri v2 macOS Native App (`src-tauri/`)
-- **`tauri.conf.json`:** Defines two windows:
-  - `main`: `1180×780` standard macOS window pointing to `index.html`.
-  - `menubar`: `380×520` frameless, always-on-top, hidden-at-startup popover pointing to `index.html#/menubar`.
-- **`src-tauri/src/main.rs`:**
-  - Registers native macOS tray icon (`TrayIconBuilder`) with left-click popover toggle positioned directly under the tray icon and right-click context menu (`Menu Bar Widget`, `Open Clarity`, `Quit Clarity`).
-  - Auto-hides `menubar` on `WindowEvent::Focused(false)`.
-  - Intercepts `WindowEvent::CloseRequested` on `main` to hide instead of quitting so the Menu Bar widget stays active.
-
----
-
-## 5. CI/CD Pipelines (`.github/workflows/`)
-
-1. **`deploy-pages.yml`:** Runs on push to `main` → `npm ci` → `npm run test` → `VITE_BASE_PATH=/clarity-workspace/ npm run build` → deploys `dist/` to GitHub Pages (`https_enforced: true`).
-2. **`build-macos.yml`:** Runs on push to `main` (and manual `workflow_dispatch`) on `macos-latest` (Apple Silicon) → installs Node 22 + Rust stable + `@tauri-apps/cli@2` → `npx tauri build` → uploads `Clarity.dmg` and `Clarity.app` as downloadable artifact `Clarity-macOS-AppleSilicon`.
+1. **Non-Activating Floating `NSPanel` (`ClarityMenuBarPanel`):**
+   - Custom `objc2::define_class!` subclass of `NSPanel` with `NSWindowStyleMask::NonactivatingPanel`, `NSFloatingWindowLevel`, and `NSWindowCollectionBehavior::CanJoinAllSpaces | FullScreenAuxiliary`.
+   - Opens smoothly over full-screen apps without stealing focus from macOS menu bar expanders.
+   - Disables `WKWebView` horizontal back/forward swipe navigation (`allowsBackForwardNavigationGestures = false`) on both windows.
+2. **Exact Tray Icon Anchoring:**
+   - Reads `app.tray_by_id("clarity-tray").rect()` to center the popover and emit exact `arrowX` to React for the top caret pointer — works identically on click and `Option + C` global shortcut.
+3. **Native Apple Vision OCR (`ocr_clipboard_image` & `ocr_image_base64`):**
+   - Links `Vision.framework` directly in `src-tauri/build.rs` (0 subprocesses, 0 Xcode dependency, 0 MB idle RAM).
+   - Reads raw `NSPasteboardTypePNG` / `NSPasteboardTypeTIFF` directly from `NSPasteboard` in Rust (eliminating 20 MB JS Base64 IPC).
+   - Runs `VNRecognizeTextRequest` with `VNRequestTextRecognitionLevelAccurate` (`0`), `recognitionLanguages = ["en-US"]`, and `usesLanguageCorrection = NO` (~10–150ms warm on Apple Neural Engine).
+4. **WKWebView Cache Safety (`src/main.tsx`):**
+   - On startup inside Tauri (`'__TAURI__' in window`), unregisters any stale PWA Service Workers and clears Workbox caches so in-app updates always render fresh JS/CSS immediately.
+5. **One-Click In-App Auto-Updater (`check_for_updates` & `install_update`):**
+   - Queries GitHub Releases `releases/latest` API, compares semver, downloads `Clarity-macos-aarch64.tar.gz`, extracts to `/Applications/Clarity.app`, removes `com.apple.quarantine`, and relaunches.
 
 ---
 
-## 6. Security & Verification Posture
+## 5. Build, Test & Release Workflows
 
-- **Runtime Dependencies:** `npm audit --omit=dev` reports **0 vulnerabilities**.
-- **XSS Protection:** All standard fields render via React text nodes; Scratchbook rich-text notes pass through `sanitizeNoteHtml()` on both load and save, and paste strips foreign HTML to plain text.
-- **Automated Tests (`npm run test`):** 15 tests across `src/lib/__tests__/core.test.ts` and `tests/pwa.test.ts` covering time conversion, habits 14-day analytics, event recurrence, cover art presets, HTML sanitization, PNG magic headers, iOS safe-area meta tags, and PWA manifest configuration.
-- **Future Cloud Auth (Phase 2):** When introducing `SupabaseRepository`, enforce Supabase Auth + PostgreSQL Row-Level Security (`auth.uid() = user_id`) on every table and add a `workspace_type ('personal' | 'work')` column so isolation holds in the cloud.
+### Local Development & Verification
+```bash
+npm test                                       # Vitest unit suite (20 tests)
+npm run build                                  # TypeScript check (tsc -b) + Vite PWA bundle
+cargo check --manifest-path src-tauri/Cargo.toml  # Verify Rust & objc2 bindings
+```
+
+### Two Deployment Workflows
+1. **Web & Mobile PWA (GitHub Actions — Automatic):**
+   - Pushing to `main` triggers `.github/workflows/deploy.yml`, which builds `dist/` and deploys to GitHub Pages (`https://garikapatisurya10-cpu.github.io/clarity-workspace/`).
+2. **macOS Desktop Release (Local Apple Silicon Script — ~15s compile):**
+   - `bash scripts/release-macos.sh <version>` (or `npm run release:macos`) bumps `src-tauri/tauri.conf.json`, compiles native `aarch64` `.app` + `.dmg`, tarballs `Clarity-macos-aarch64.tar.gz`, and publishes the GitHub Release via `gh release create`.
+   - Preferred over GitHub Actions macOS runners because local compilation takes ~15s vs 5–10 min on CI and avoids intermittent GitHub runner timeouts.
+
+---
+
+## 6. Hard Engineering Invariants
+- Never bypass `DataRepository` (`useWorkspace()`).
+- Keep `* { border-color: var(--border); }` inside `@layer base` in `src/index.css`.
+- Never use raw `<select>` or `<input type="date">` — always use Radix primitives / custom components.
+- Scope all SVG `<defs>` IDs with React `useId()`.
+- Sanitize all Scratchbook HTML via `sanitizeNoteHtml()`.
+- Keep section page wrappers homogeneous (`max-w-5xl` across Home, Tasks, Habits, Milestones, Events).
+- Maintain zero horizontal overflow at `1440×900`, `404×548`, and `384×824`.

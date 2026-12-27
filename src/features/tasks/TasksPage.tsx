@@ -65,7 +65,7 @@ export function TasksPage() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 py-6 md:px-8 md:py-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-5 py-6 md:px-8 md:py-8">
       {/* Option B + Organic Bristle Wave Header Band */}
       <SectionHeaderBand
         colorFrom="#1e3a8a"

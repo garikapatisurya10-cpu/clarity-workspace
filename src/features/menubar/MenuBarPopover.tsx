@@ -617,7 +617,7 @@ function CompactScratchbook() {
       {/* Antinote Dot-Grid Paper Canvas with instant non-blocking note flip */}
       <div
         className={cn(
-          'relative flex-1 overflow-y-auto overscroll-contain px-3 py-2.5 select-text',
+          'relative flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-2.5 select-text',
           showGrid && 'clarity-dot-grid',
         )}
       >
