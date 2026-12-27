@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   build-macos:
-    # Temporarily using macos-14 while macos-latest runner pool is congested; switch back to macos-latest when clear
-    runs-on: macos-14
+    # Using macos-15 Apple Silicon runner; can switch back to macos-latest whenever desired
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
