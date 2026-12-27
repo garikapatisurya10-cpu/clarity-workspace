@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bold,
+  Grid2x2,
   Italic,
   PanelLeft,
   Pin,
@@ -34,6 +35,7 @@ import type { ScratchNote } from '@/types/models';
 
 type WritingFont = 'serif' | 'sans' | 'comic';
 const FONT_STORAGE_KEY = 'clarity-scratch-font';
+const GRID_STORAGE_KEY = 'clarity-scratch-grid';
 
 function deriveTitle(html: string): string {
   const plain = html
@@ -70,6 +72,26 @@ export function ScratchbookPage() {
     }
     return 'serif';
   });
+
+  const [showGrid, setShowGrid] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GRID_STORAGE_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleGrid = () => {
+    setShowGrid((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(GRID_STORAGE_KEY, next ? 'on' : 'off');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -253,7 +275,7 @@ export function ScratchbookPage() {
 
   const activeIndex = activeNote ? scratchNotes.findIndex((n) => n.id === activeNote.id) : -1;
 
-  // Antinote-style two-finger horizontal swipe to flip smoothly between notes
+  // Antinote-style two-finger horizontal swipe with light friction & empty-note guard
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -264,14 +286,14 @@ export function ScratchbookPage() {
         e.preventDefault();
         if (scratchNotes.length === 0) return;
         const now = Date.now();
-        if (now - lastSwipeRef.current < 360) return;
+        if (now - lastSwipeRef.current < 460) return;
         swipeAccumRef.current += e.deltaX;
         if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
         swipeTimerRef.current = window.setTimeout(() => {
           swipeAccumRef.current = 0;
-        }, 160);
+        }, 190);
 
-        if (swipeAccumRef.current >= 28) {
+        if (swipeAccumRef.current >= 48) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
@@ -280,9 +302,14 @@ export function ScratchbookPage() {
             activeNoteIdRef.current = next.id;
             setSelectedId(next.id);
           } else {
-            void handleCreateNote();
+            const currentText = extractPlainText(editorRef.current?.innerHTML ?? draftHtml).trim();
+            if (!currentText) {
+              toast.error('Current note is empty', { id: 'scratch-empty-limit' });
+            } else {
+              void handleCreateNote();
+            }
           }
-        } else if (swipeAccumRef.current <= -28) {
+        } else if (swipeAccumRef.current <= -48) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex > 0) {
@@ -299,7 +326,7 @@ export function ScratchbookPage() {
       el.removeEventListener('wheel', onWheel);
       if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
     };
-  }, [scratchNotes, activeIndex]);
+  }, [scratchNotes, activeIndex, draftHtml]);
 
   const plainText = extractPlainText(draftHtml);
   const wordCount = plainText ? plainText.split(/\s+/).length : 0;
@@ -545,6 +572,19 @@ export function ScratchbookPage() {
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={toggleGrid}
+              className={cn(
+                'rounded-lg p-1.5 transition-colors hover:bg-accent cursor-pointer',
+                showGrid ? 'text-foreground' : 'text-muted-foreground/60',
+              )}
+              title={showGrid ? 'Hide dot grid' : 'Show dot grid'}
+              aria-label={showGrid ? 'Hide dot grid' : 'Show dot grid'}
+            >
+              <Grid2x2 className="h-3.5 w-3.5" />
+            </button>
+
             {activeNote && (
               <>
                 <button
@@ -571,12 +611,15 @@ export function ScratchbookPage() {
           </div>
         </div>
 
-        {/* Centered Rich Writing Canvas with Antinote Dot-Grid */}
+        {/* Full-Width Rich Writing Canvas with Optional Antinote Dot-Grid */}
         <div
           ref={canvasRef}
-          className="clarity-dot-grid flex-1 overflow-y-auto px-6 pb-16 pt-4 md:px-12 md:pt-8"
+          className={cn(
+            'flex-1 overflow-y-auto px-4 pb-14 pt-4 sm:px-6 md:px-7 md:pt-6',
+            showGrid && 'clarity-dot-grid',
+          )}
         >
-          <div className="relative mx-auto flex h-full max-w-[65ch] flex-col">
+          <div className="relative flex h-full w-full flex-col">
             {!plainText && (
               <span
                 aria-hidden="true"

@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Grid2x2,
   Italic,
   Monitor,
   Moon,
@@ -23,7 +24,6 @@ import { useWorkspace } from '@/data/DataProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
-import { resolveEvents } from '@/lib/events';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
 import {
   handleAntinoteBeforeInput,
@@ -40,20 +40,22 @@ import {
   TimeIcon,
 } from '@/components/brand/SectionIcons';
 import { TimeConversionPad } from '@/features/time/TimeConversionPad';
+import { CompactCalendar } from './CompactCalendar';
 import type { ScratchNote } from '@/types/models';
 
-type MenuTab = 'tasks' | 'scratchbook' | 'events' | 'time';
+type MenuTab = 'tasks' | 'scratchbook' | 'calendar' | 'time';
 type WritingFont = 'serif' | 'sans' | 'comic';
 
 const TAB_STORAGE_KEY = 'clarity-menubar-tab';
 const FONT_STORAGE_KEY = 'clarity-scratch-font';
+const GRID_STORAGE_KEY = 'clarity-scratch-grid';
 
-const TAB_ORDER: MenuTab[] = ['tasks', 'scratchbook', 'events', 'time'];
+const TAB_ORDER: MenuTab[] = ['tasks', 'scratchbook', 'calendar', 'time'];
 
 const HEADER_GRADIENTS: Record<MenuTab, { from: string; to: string }> = {
   tasks: { from: '#1e3a8a', to: '#172e6e' },
   scratchbook: { from: '#6b1d3a', to: '#52152c' },
-  events: { from: '#854d0e', to: '#6b3d0a' },
+  calendar: { from: '#854d0e', to: '#6b3d0a' },
   time: { from: '#5c3a21', to: '#462b18' },
 };
 
@@ -78,7 +80,8 @@ function getTauri(): TauriGlobal | null {
 function loadSavedTab(): MenuTab {
   try {
     const raw = localStorage.getItem(TAB_STORAGE_KEY);
-    if (raw === 'tasks' || raw === 'scratchbook' || raw === 'events' || raw === 'time') {
+    if (raw === 'events') return 'calendar';
+    if (raw === 'tasks' || raw === 'scratchbook' || raw === 'calendar' || raw === 'time') {
       return raw;
     }
   } catch {
@@ -127,6 +130,25 @@ function CompactScratchbook() {
     }
     return 'sans';
   });
+  const [showGrid, setShowGrid] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GRID_STORAGE_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleGrid = () => {
+    setShowGrid((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(GRID_STORAGE_KEY, next ? 'on' : 'off');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const swipeZoneRef = useRef<HTMLDivElement | null>(null);
@@ -253,7 +275,7 @@ function CompactScratchbook() {
     [scratchNotes, activeIndex, flushPendingSave],
   );
 
-  // Two-finger horizontal swipe flips between Scratchbook notes (Antinote behavior)
+  // Two-finger horizontal swipe with light friction & empty-note guard (Antinote behavior)
   useEffect(() => {
     const el = swipeZoneRef.current;
     if (!el) return;
@@ -266,24 +288,28 @@ function CompactScratchbook() {
         e.stopPropagation();
 
         const now = Date.now();
-        if (now - lastSwipeRef.current < 300) return;
+        if (now - lastSwipeRef.current < 460) return;
 
         swipeAccumRef.current += e.deltaX;
         if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
         swipeTimerRef.current = window.setTimeout(() => {
           swipeAccumRef.current = 0;
-        }, 220);
+        }, 190);
 
-        if (swipeAccumRef.current >= 24) {
+        if (swipeAccumRef.current >= 48) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
             goToIndex(activeIndex + 1);
           } else {
-            // Swipe past last note -> create a fresh Antinote card
-            void handleCreateNote();
+            const currentText = extractPlainText(editorRef.current?.innerHTML ?? draftHtml).trim();
+            if (!currentText) {
+              toast.error('Current note is empty', { id: 'scratch-empty-limit' });
+            } else {
+              void handleCreateNote();
+            }
           }
-        } else if (swipeAccumRef.current <= -24) {
+        } else if (swipeAccumRef.current <= -48) {
           swipeAccumRef.current = 0;
           lastSwipeRef.current = now;
           if (activeIndex > 0) {
@@ -459,6 +485,21 @@ function CompactScratchbook() {
 
           <button
             type="button"
+            onClick={toggleGrid}
+            title={showGrid ? 'Hide dot grid' : 'Show dot grid'}
+            aria-label={showGrid ? 'Hide dot grid' : 'Show dot grid'}
+            className={cn(
+              'rounded-md p-1 transition-colors hover:bg-accent cursor-pointer',
+              showGrid
+                ? 'text-foreground'
+                : 'text-muted-foreground/50 hover:text-foreground',
+            )}
+          >
+            <Grid2x2 className="h-3 w-3" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setSearchOpen((o) => !o);
               setSearchQuery('');
@@ -573,7 +614,12 @@ function CompactScratchbook() {
       </AnimatePresence>
 
       {/* Antinote Dot-Grid Paper Canvas with instant non-blocking note flip */}
-      <div className="clarity-dot-grid relative flex-1 overflow-y-auto overscroll-contain px-4 py-3 select-text">
+      <div
+        className={cn(
+          'relative flex-1 overflow-y-auto overscroll-contain px-3 py-2.5 select-text',
+          showGrid && 'clarity-dot-grid',
+        )}
+      >
         <motion.div
           key={activeNote?.id ?? 'blank'}
           initial={{ opacity: 0, x: slideDir * 18 }}
@@ -710,7 +756,7 @@ function CompactScratchbook() {
 }
 
 export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverProps) {
-  const { tasks, stages, events, saveTask, deleteTask, saveEvent } = useWorkspace();
+  const { tasks, stages, events, saveTask, deleteTask } = useWorkspace();
   const { preferences, activeSpace, setActiveSpace } = usePreferences();
   const { theme, cycleTheme } = useTheme();
 
@@ -720,7 +766,6 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
   const [openPulse, setOpenPulse] = useState(0);
   const [arrowX, setArrowX] = useState<number | null>(null);
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
-  const [showPastEvents, setShowPastEvents] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -830,9 +875,9 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
         ),
     [tasks, completedStageIds],
   );
-  const { upcoming, past } = useMemo(() => resolveEvents(events, today), [events, today]);
-
-  const activeTheme = SECTION_THEMES[tab];
+  const themeKey = tab === 'calendar' ? 'events' : tab;
+  const activeTheme = SECTION_THEMES[themeKey];
+  const headerLabel = tab === 'calendar' ? 'Calendar' : activeTheme.label;
   const gradient = HEADER_GRADIENTS[tab];
 
   const handleAddTask = async (e: React.FormEvent) => {
@@ -901,31 +946,6 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     });
   };
 
-  const handleToggleEventComplete = async (eventId: string) => {
-    const ev = events.find((e) => e.id === eventId);
-    if (!ev || ev.recurrence !== 'none') return;
-    const prevCompleted = Boolean(ev.completed);
-    const prevCompletedAt = ev.completedAt ?? null;
-    const nextCompleted = !prevCompleted;
-    await saveEvent({
-      ...ev,
-      completed: nextCompleted,
-      completedAt: nextCompleted ? new Date().toISOString() : null,
-    });
-    toast.success(nextCompleted ? `Completed "${ev.title}"` : `Restored "${ev.title}"`, {
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          void saveEvent({
-            ...ev,
-            completed: prevCompleted,
-            completedAt: prevCompletedAt,
-          });
-        },
-      },
-    });
-  };
-
   const tabs: Array<{
     id: MenuTab;
     label: string;
@@ -933,7 +953,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
   }> = [
     { id: 'tasks', label: 'Tasks', Icon: TasksIcon },
     { id: 'scratchbook', label: 'Notes', Icon: ScratchbookIcon },
-    { id: 'events', label: 'Events', Icon: EventsIcon },
+    { id: 'calendar', label: 'Calendar', Icon: EventsIcon },
     { id: 'time', label: 'Smart', Icon: TimeIcon },
   ];
 
@@ -1015,7 +1035,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
             {/* Dynamic Logo + Section Title */}
             <div className="flex min-w-0 items-center gap-2">
               <ClarityLogoMark
-                section={tab}
+                section={themeKey}
                 className="h-6 w-6 rounded-lg shadow-xs ring-1 ring-white/25"
               />
               <div className="min-w-0">
@@ -1034,7 +1054,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                         : 'text-[15px] font-bold tracking-[-0.02em]',
                     )}
                   >
-                    {activeTheme.label}
+                    {headerLabel}
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -1090,7 +1110,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
         <div className="grid grid-cols-4 gap-1 border-b border-border/70 bg-card/60 px-2 py-1.5 backdrop-blur-sm">
           {tabs.map(({ id, label, Icon }) => {
             const active = tab === id;
-            const sectionTheme = SECTION_THEMES[id];
+            const sectionTheme = SECTION_THEMES[id === 'calendar' ? 'events' : id];
             return (
               <button
                 key={id}
@@ -1126,7 +1146,10 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -slideDir * 16 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="h-full w-full overflow-y-auto overscroll-contain p-3"
+              className={cn(
+                'h-full w-full overflow-y-auto overscroll-contain',
+                tab === 'scratchbook' ? 'p-2' : 'p-3',
+              )}
             >
               {tab === 'tasks' && (
                 <div className="space-y-2.5">
@@ -1303,129 +1326,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
 
               {tab === 'scratchbook' && <CompactScratchbook />}
 
-              {tab === 'events' && (
-                <div className="space-y-2">
-                  {upcoming.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-9 text-center">
-                      <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#854d0e]/12 dark:bg-[#e6c27a]/15">
-                        <EventsIcon className="h-4.5 w-4.5" active />
-                      </div>
-                      <p className="text-xs font-medium text-foreground">No upcoming events</p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        Your {activeSpace} calendar is clear.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5">
-                      <AnimatePresence initial={false}>
-                        {upcoming.slice(0, 12).map(({ event, nextDate, countdownLabel }) => (
-                          <motion.div
-                            key={event.id}
-                            layout="position"
-                            initial={{ opacity: 0, y: -6 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{
-                              opacity: 0,
-                              x: 14,
-                              height: 0,
-                              paddingTop: 0,
-                              paddingBottom: 0,
-                              overflow: 'hidden',
-                            }}
-                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                            className="flex items-center justify-between gap-2.5 rounded-xl border border-border/75 bg-card/85 px-3 py-2.5 shadow-2xs transition-colors hover:bg-card"
-                          >
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
-                              {event.recurrence === 'none' && (
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.82 }}
-                                  onClick={() => handleToggleEventComplete(event.id)}
-                                  title="Mark event completed"
-                                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#854d0e] hover:text-[#854d0e] dark:hover:border-[#e6c27a] dark:hover:text-[#e6c27a] cursor-pointer"
-                                >
-                                  <CheckCircle2 className="h-3 w-3" />
-                                </motion.button>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-semibold text-foreground">
-                                  {event.title}
-                                </p>
-                                <p className="mt-0.5 text-[10.5px] text-muted-foreground tabular-nums">
-                                  {formatShortDate(nextDate)}
-                                </p>
-                              </div>
-                            </div>
-                            <span className="shrink-0 rounded-full bg-[#854d0e]/12 px-2 py-0.5 text-[10px] font-semibold text-[#854d0e] dark:bg-[#e6c27a]/15 dark:text-[#fde68a]">
-                              {countdownLabel}
-                            </span>
-                          </motion.div>
-                        ))}
-                      </AnimatePresence>
-                    </div>
-                  )}
-
-                  {past.length > 0 && (
-                    <div className="pt-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setShowPastEvents((s) => !s)}
-                        className="inline-flex items-center gap-1 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
-                      >
-                        {showPastEvents ? (
-                          <ChevronDown className="h-3 w-3" />
-                        ) : (
-                          <ChevronRight className="h-3 w-3" />
-                        )}
-                        <span>Completed &amp; Past · {past.length}</span>
-                      </button>
-
-                      <AnimatePresence initial={false}>
-                        {showPastEvents && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                            className="mt-1.5 space-y-1 overflow-hidden"
-                          >
-                            {past.slice(0, 10).map(({ event, nextDate, countdownLabel }) => (
-                              <div
-                                key={event.id}
-                                className="flex items-center justify-between gap-2 rounded-xl bg-card/45 px-2.5 py-2 text-muted-foreground"
-                              >
-                                <div className="flex min-w-0 flex-1 items-center gap-2">
-                                  {event.recurrence === 'none' && event.completed && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleToggleEventComplete(event.id)}
-                                      title="Undo completion"
-                                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
-                                    >
-                                      <CheckCircle2 className="h-3 w-3" />
-                                    </button>
-                                  )}
-                                  <span
-                                    className={cn(
-                                      'truncate text-xs',
-                                      event.completed && 'line-through',
-                                    )}
-                                  >
-                                    {event.title}
-                                  </span>
-                                </div>
-                                <span className="shrink-0 text-[10px] tabular-nums">
-                                  {event.completed ? countdownLabel : formatShortDate(nextDate)}
-                                </span>
-                              </div>
-                            ))}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  )}
-                </div>
-              )}
+              {tab === 'calendar' && <CompactCalendar events={events} />}
 
               {tab === 'time' && <TimeConversionPad compact autoFocus={standalone} />}
             </motion.div>
