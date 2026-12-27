@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Calendar, ChevronDown, ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useWorkspace } from '@/data/DataProvider';
@@ -13,7 +15,7 @@ import type { CalendarEvent } from '@/types/models';
 import { EventDialog } from './EventDialog';
 
 export function EventsPage() {
-  const { events } = useWorkspace();
+  const { events, saveEvent } = useWorkspace();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<CalendarEvent | null>(null);
   const [showPast, setShowPast] = useState(false);
@@ -28,6 +30,30 @@ export function EventsPage() {
   const openEdit = (ev: CalendarEvent) => {
     setEditing(ev);
     setDialogOpen(true);
+  };
+
+  const handleToggleEventComplete = async (e: React.MouseEvent, ev: CalendarEvent) => {
+    e.stopPropagation();
+    const prevCompleted = Boolean(ev.completed);
+    const prevCompletedAt = ev.completedAt ?? null;
+    const nextCompleted = !prevCompleted;
+    await saveEvent({
+      ...ev,
+      completed: nextCompleted,
+      completedAt: nextCompleted ? new Date().toISOString() : null,
+    });
+    toast.success(nextCompleted ? `Completed "${ev.title}"` : `Restored "${ev.title}"`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveEvent({
+            ...ev,
+            completed: prevCompleted,
+            completedAt: prevCompletedAt,
+          });
+        },
+      },
+    });
   };
 
   return (
@@ -74,84 +100,141 @@ export function EventsPage() {
               <p className="text-xs text-muted-foreground">No upcoming events.</p>
             ) : (
               <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
-                {upcoming.map(({ event, nextDate, countdownLabel, daysUntil }) => (
-                  <div
-                    key={event.id}
-                    onClick={() => openEdit(event)}
-                    className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <CoverArtSurface
-                        coverId={event.coverId}
-                        fallbackSeed={event.id}
-                        className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-black/5 dark:ring-white/10"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="font-display truncate text-[14.5px] font-bold tracking-[-0.01em] text-foreground">
-                          {event.title}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                            <Calendar className="h-3 w-3" />
-                            {formatShortDate(nextDate)}
-                          </span>
-                          {event.recurrence !== 'none' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium capitalize text-muted-foreground">
-                              <RefreshCw className="h-2.5 w-2.5" />
-                              {event.recurrence}
+                <AnimatePresence initial={false}>
+                  {upcoming.map(({ event, nextDate, countdownLabel, daysUntil }) => (
+                    <motion.div
+                      key={event.id}
+                      layout="position"
+                      initial={{ opacity: 0, y: -6, scale: 0.99 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, x: 18, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      onClick={() => openEdit(event)}
+                      className="flex items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        {event.recurrence === 'none' && (
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.84 }}
+                            onClick={(e) => handleToggleEventComplete(e, event)}
+                            title="Mark event completed"
+                            className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#854d0e] hover:text-[#854d0e] dark:hover:border-[#e6c27a] dark:hover:text-[#e6c27a] cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          </motion.button>
+                        )}
+                        <CoverArtSurface
+                          coverId={event.coverId}
+                          fallbackSeed={event.id}
+                          className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-black/5 dark:ring-white/10"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-display truncate text-[14.5px] font-bold tracking-[-0.01em] text-foreground">
+                            {event.title}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                              <Calendar className="h-3 w-3" />
+                              {formatShortDate(nextDate)}
                             </span>
+                            {event.recurrence !== 'none' && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium capitalize text-muted-foreground">
+                                <RefreshCw className="h-2.5 w-2.5" />
+                                {event.recurrence}
+                              </span>
+                            )}
+                          </div>
+                          {event.notes && (
+                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                              {event.notes}
+                            </p>
                           )}
                         </div>
-                        {event.notes && (
-                          <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.notes}</p>
-                        )}
                       </div>
-                    </div>
 
-                    <div className="shrink-0">
-                      <Badge variant={daysUntil <= 3 ? 'warning' : 'default'}>
-                        {countdownLabel}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
+                      <div className="shrink-0">
+                        <Badge variant={daysUntil <= 3 ? 'warning' : 'default'}>
+                          {countdownLabel}
+                        </Badge>
+                      </div>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
             )}
           </section>
 
-          {/* Past (collapsible) */}
+          {/* Completed & Past (collapsible) */}
           {past.length > 0 && (
             <section className="space-y-2">
               <button
                 type="button"
                 onClick={() => setShowPast((s) => !s)}
-                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground cursor-pointer"
+                className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
               >
                 {showPast ? (
                   <ChevronDown className="h-3.5 w-3.5" />
                 ) : (
                   <ChevronRight className="h-3.5 w-3.5" />
                 )}
-                Past · {past.length}
+                Completed &amp; Past · {past.length}
               </button>
 
-              {showPast && (
-                <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card/70">
-                  {past.map(({ event, nextDate, countdownLabel }) => (
-                    <div
-                      key={event.id}
-                      onClick={() => openEdit(event)}
-                      className="flex items-center justify-between gap-3 px-4 py-3 text-muted-foreground transition-colors hover:bg-accent/40 cursor-pointer"
-                    >
-                      <p className="truncate text-sm">{event.title}</p>
-                      <div className="flex shrink-0 items-center gap-3 text-xs">
-                        <span>{formatShortDate(nextDate)}</span>
-                        <Badge variant="outline">{countdownLabel}</Badge>
-                      </div>
+              <AnimatePresence initial={false}>
+                {showPast && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card/70">
+                      <AnimatePresence initial={false}>
+                        {past.map(({ event, nextDate, countdownLabel }) => (
+                          <motion.div
+                            key={event.id}
+                            layout="position"
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                            onClick={() => openEdit(event)}
+                            className="flex items-center justify-between gap-3 px-4 py-3 text-muted-foreground transition-colors hover:bg-accent/40 cursor-pointer"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              {event.recurrence === 'none' && event.completed && (
+                                <motion.button
+                                  type="button"
+                                  whileTap={{ scale: 0.84 }}
+                                  onClick={(e) => handleToggleEventComplete(e, event)}
+                                  title="Undo completion"
+                                  className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                </motion.button>
+                              )}
+                              <p
+                                className={cn(
+                                  'truncate text-sm',
+                                  event.completed && 'line-through',
+                                )}
+                              >
+                                {event.title}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-3 text-xs">
+                              <span>{formatShortDate(nextDate)}</span>
+                              <Badge variant="outline">{countdownLabel}</Badge>
+                            </div>
+                          </motion.div>
+                        ))}
+                      </AnimatePresence>
                     </div>
-                  ))}
-                </div>
-              )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
           )}
         </div>

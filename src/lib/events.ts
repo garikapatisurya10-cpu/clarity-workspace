@@ -52,15 +52,16 @@ export function resolveEvents(
     const nextDate = getNextOccurrenceISO(event, referenceISO);
     const days = diffDays(referenceISO, nextDate);
     const { label } = formatRelativeCountdown(nextDate, referenceISO);
+    const isCompletedOneTime = event.recurrence === 'none' && Boolean(event.completed);
     const resolved: ResolvedEvent = {
       event,
       nextDate,
       daysUntil: days,
-      countdownLabel: label,
-      isPast: days < 0,
+      countdownLabel: isCompletedOneTime ? 'Completed' : label,
+      isPast: days < 0 || isCompletedOneTime,
     };
 
-    if (days < 0) {
+    if (days < 0 || isCompletedOneTime) {
       past.push(resolved);
     } else {
       upcoming.push(resolved);

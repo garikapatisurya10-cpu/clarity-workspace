@@ -270,16 +270,32 @@ export function TaskKanbanView({
       setRecentlyMovedId((curr) => (curr === draggedTask.id ? null : curr));
     }, 620);
 
+    const now = new Date().toISOString();
+    const prevStageId = draggedTask.stageId;
+    const prevCompletedAt = draggedTask.completedAt ?? null;
     await saveTask({
       ...draggedTask,
       stageId: destinationStageId,
-      updatedAt: new Date().toISOString(),
+      completedAt: destStage?.isCompleted ? now : null,
+      updatedAt: now,
     });
     if (destStage) {
       if (destStage.isCompleted) {
         triggerFeedback({ mode: 'task', color: '#1e3a8a', label: 'Task Completed' });
       }
-      toast.success(`Moved to ${destStage.name}`);
+      toast.success(`Moved to ${destStage.name}`, {
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            void saveTask({
+              ...draggedTask,
+              stageId: prevStageId,
+              completedAt: prevCompletedAt,
+              updatedAt: new Date().toISOString(),
+            });
+          },
+        },
+      });
     }
   };
 

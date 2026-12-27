@@ -30,7 +30,8 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
 
   const adjustCount = async (e: React.MouseEvent, iso: string, delta: number) => {
     e.stopPropagation();
-    const next = Math.max(0, countForDate(iso) + delta);
+    const prev = countForDate(iso);
+    const next = Math.max(0, prev + delta);
     await setHabitLogCount(habit.id, iso, next);
     if (iso === today && delta > 0) {
       if (habit.polarity === 'good') {
@@ -40,7 +41,14 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
         } else {
           triggerFeedback({ kind: 'celebrate', color: '#14532d', label: 'Great momentum!' });
         }
-        toast.success(`Logged "${habit.title}"`);
+        toast.success(`Logged "${habit.title}"`, {
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              void setHabitLogCount(habit.id, iso, prev);
+            },
+          },
+        });
       } else {
         const nextPeriodCount = evaluation.periodCount + delta;
         const exceeded = nextPeriodCount > evaluation.target;
@@ -49,7 +57,14 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
           color: exceeded ? '#7f1d1d' : '#854d0e',
           label: exceeded ? "Don't Give Up — Reset Cleanly" : 'Mindful Check-In',
         });
-        toast.warning(`Recorded "${habit.title}"`);
+        toast.warning(`Recorded "${habit.title}"`, {
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              void setHabitLogCount(habit.id, iso, prev);
+            },
+          },
+        });
       }
     }
   };
@@ -97,7 +112,12 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
           : 'bg-foreground/75';
 
   return (
-    <div
+    <motion.div
+      layout="position"
+      initial={{ opacity: 0, scale: 0.98 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       role="button"
       tabIndex={0}
       onClick={onOpenDetails}
@@ -225,6 +245,6 @@ export function HabitCard({ habit, milestoneTitle, onOpenDetails }: HabitCardPro
           );
         })}
       </div>
-    </div>
+    </motion.div>
   );
 }

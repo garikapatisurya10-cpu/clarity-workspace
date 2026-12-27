@@ -75,12 +75,29 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
   const handleToggleComplete = async () => {
     const nextStage = isDone ? openStage : completedStage;
     if (!nextStage) return;
+    const prevStageId = task.stageId;
+    const prevCompletedAt = task.completedAt ?? null;
+    const now = new Date().toISOString();
+    const nextCompletedAt = isDone ? null : now;
     setStageId(nextStage.id);
-    await persist({ stageId: nextStage.id });
+    await persist({ stageId: nextStage.id, completedAt: nextCompletedAt });
     if (!isDone) {
       triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task completed!' });
     }
-    toast.success(isDone ? `Moved to ${nextStage.name}` : `Completed "${title || task.title}"`);
+    toast.success(isDone ? `Moved to ${nextStage.name}` : `Completed "${title || task.title}"`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          setStageId(prevStageId);
+          void saveTask({
+            ...task,
+            stageId: prevStageId,
+            completedAt: prevCompletedAt,
+            updatedAt: new Date().toISOString(),
+          });
+        },
+      },
+    });
   };
 
   const handleAddSubtask = async (e: React.FormEvent) => {
@@ -105,9 +122,17 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
   };
 
   const handleDeleteTask = async () => {
+    const snapshot = { ...task };
     await deleteTask(task.id);
-    toast.success('Task deleted');
     onClose();
+    toast.success(`Deleted "${snapshot.title}"`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveTask(snapshot);
+        },
+      },
+    });
   };
 
   const doneCount = task.subtasks.filter((s) => s.completed).length;
@@ -179,8 +204,12 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
               <Select
                 value={stageId}
                 onValueChange={(val) => {
+                  const targetStage = stages.find((s) => s.id === val);
                   setStageId(val);
-                  persist({ stageId: val });
+                  persist({
+                    stageId: val,
+                    completedAt: targetStage?.isCompleted ? new Date().toISOString() : null,
+                  });
                 }}
               >
                 <SelectTrigger className="w-48">

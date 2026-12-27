@@ -72,11 +72,19 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
         setPreferences(nextPrefs);
         if (!nextPrefs.workProfileEnabled) setActiveSpaceState('personal');
       }
-      if (e.key === SPACE_KEY) {
-        setActiveSpaceState(e.newValue === 'work' ? 'work' : 'personal');
+      if (e.key === SPACE_KEY && (e.newValue === 'personal' || e.newValue === 'work')) {
+        setActiveSpaceState(e.newValue);
       }
     };
     window.addEventListener('storage', onStorage);
+
+    // Re-read persisted space & prefs when the Menu Bar window regains focus
+    const onFocus = () => {
+      const nextPrefs = loadPreferences();
+      setPreferences(nextPrefs);
+      setActiveSpaceState(loadActiveSpace(nextPrefs.workProfileEnabled));
+    };
+    window.addEventListener('focus', onFocus);
 
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
@@ -94,6 +102,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
 
     return () => {
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onFocus);
       channel?.close();
     };
   }, []);

@@ -1,5 +1,20 @@
 import React, { useRef, useState } from 'react';
-import { AlertTriangle, Briefcase, Download, FileSpreadsheet, Monitor, Moon, PanelTop, Sun, Upload, User } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  Briefcase,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Monitor,
+  Moon,
+  PanelTop,
+  RefreshCw,
+  Sun,
+  Upload,
+  User,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -20,6 +35,25 @@ import { exportBackupAsJson, exportTasksAsCsv } from '@/lib/exportUtils';
 import type { BackupPayload } from '@/types/models';
 import { cn } from '@/lib/utils';
 
+interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  downloadUrl: string | null;
+  releaseUrl: string | null;
+  notes: string;
+}
+
+interface TauriCore {
+  invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+function getTauriCore(): TauriCore | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { __TAURI__?: { core?: TauriCore } };
+  return w.__TAURI__?.core ?? null;
+}
+
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -31,6 +65,68 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const { exportAll, importAll } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDisableWork, setConfirmDisableWork] = useState(false);
+  const [updateState, setUpdateState] = useState<
+    'idle' | 'checking' | 'up-to-date' | 'available' | 'installing'
+  >('idle');
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const isDesktopApp = Boolean(getTauriCore());
+
+  const handleCheckForUpdates = async () => {
+    const core = getTauriCore();
+    setUpdateState('checking');
+
+    if (core) {
+      try {
+        const res = await core.invoke<UpdateCheckResult>('check_for_updates');
+        setUpdateInfo(res);
+        if (res.hasUpdate && res.downloadUrl) {
+          setUpdateState('available');
+          toast.success(`Clarity v${res.latestVersion} is available`);
+        } else {
+          setUpdateState('up-to-date');
+          toast.success(`You're up to date (v${res.currentVersion})`);
+        }
+      } catch (err) {
+        setUpdateState('idle');
+        const msg = typeof err === 'string' ? err : 'Could not check for updates';
+        toast.error(msg);
+      }
+      return;
+    }
+
+    // Web / PWA fallback: check service worker for a fresh build
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) {
+        await reg.update();
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          toast.success('Update ready — refreshing Clarity...');
+          window.setTimeout(() => window.location.reload(), 600);
+          return;
+        }
+      }
+      setUpdateState('up-to-date');
+      toast.success("You're on the latest web version");
+    } catch {
+      setUpdateState('idle');
+      toast.error('Could not check for web updates');
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    const core = getTauriCore();
+    if (!core || !updateInfo?.downloadUrl) return;
+    setUpdateState('installing');
+    toast.info(`Downloading Clarity v${updateInfo.latestVersion}...`);
+    try {
+      await core.invoke('install_update', { downloadUrl: updateInfo.downloadUrl });
+    } catch (err) {
+      setUpdateState('available');
+      const msg = typeof err === 'string' ? err : 'Failed to install update';
+      toast.error(msg);
+    }
+  };
 
   const handleToggleWorkProfile = async (checked: boolean) => {
     if (checked) {
@@ -223,6 +319,58 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 className="hidden"
                 onChange={handleImportJson}
               />
+            </div>
+          </div>
+
+          {/* App Updates */}
+          <div className="space-y-2 border-t border-border pt-4">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground">App Updates</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {updateState === 'available' && updateInfo
+                    ? `v${updateInfo.currentVersion} → v${updateInfo.latestVersion} ready`
+                    : updateState === 'up-to-date'
+                      ? isDesktopApp && updateInfo
+                        ? `Up to date · v${updateInfo.currentVersion}`
+                        : 'Up to date'
+                      : isDesktopApp
+                        ? 'Update Clarity in-app without downloading DMG'
+                        : 'Check for the latest web & PWA build'}
+                </p>
+              </div>
+
+              {updateState === 'available' && updateInfo?.downloadUrl ? (
+                <Button
+                  size="sm"
+                  onClick={handleInstallUpdate}
+                  className="h-8 shrink-0 rounded-lg px-3 text-xs font-semibold"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                  Update &amp; Relaunch
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleCheckForUpdates}
+                  disabled={updateState === 'checking' || updateState === 'installing'}
+                  className="h-8 shrink-0 rounded-lg px-3 text-xs font-semibold"
+                >
+                  {updateState === 'checking' || updateState === 'installing' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : updateState === 'up-to-date' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  {updateState === 'installing'
+                    ? 'Installing...'
+                    : updateState === 'checking'
+                      ? 'Checking...'
+                      : 'Check for Updates'}
+                </Button>
+              )}
             </div>
           </div>
         </div>

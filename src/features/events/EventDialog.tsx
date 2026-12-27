@@ -77,9 +77,17 @@ export function EventDialog({ open, event, onOpenChange }: EventDialogProps) {
 
   const handleDelete = async () => {
     if (!event) return;
+    const snapshot = { ...event };
     await deleteEvent(event.id);
-    toast.success('Event deleted');
     onOpenChange(false);
+    toast.success(`Deleted "${snapshot.title}"`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveEvent(snapshot);
+        },
+      },
+    });
   };
 
   return (

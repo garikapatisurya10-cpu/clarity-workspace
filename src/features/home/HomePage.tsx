@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Calendar, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { ArrowRight, Calendar, CheckCircle2, ChevronDown, ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
@@ -55,6 +55,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
   const { preferences, activeSpace } = usePreferences();
   const { triggerFeedback } = useFeedbackBurst();
   const [quoteIdx, setQuoteIdx] = useState(() => Math.floor(Math.random() * QUOTES.length));
+  const [showCompletedToday, setShowCompletedToday] = useState(false);
   const displayName = preferences.userName.trim() || 'there';
 
   const today = todayISO();
@@ -70,8 +71,14 @@ export function HomePage({ onNavigate }: HomePageProps) {
     [stages],
   );
   const completedStage = stages.find((s) => s.isCompleted) ?? stages[stages.length - 1];
+  const openStage = stages.find((s) => !s.isCompleted) ?? stages[0];
 
   const openTasks = tasks.filter((t) => !completedStageIds.has(t.stageId));
+  const completedTodayTasks = tasks.filter(
+    (t) =>
+      completedStageIds.has(t.stageId) &&
+      (t.completedAt ?? t.updatedAt).slice(0, 10) === today,
+  );
   const todayTasks = openTasks.filter((t) => t.dueDate !== null && t.dueDate <= today);
   const tomorrowTasks = openTasks.filter((t) => t.dueDate === tomorrow);
   const undatedFallback =
@@ -84,13 +91,40 @@ export function HomePage({ onNavigate }: HomePageProps) {
 
   const completeTask = async (task: Task) => {
     if (!completedStage) return;
+    const prevStageId = task.stageId;
+    const prevCompletedAt = task.completedAt ?? null;
+    const now = new Date().toISOString();
     await saveTask({
       ...task,
       stageId: completedStage.id,
-      updatedAt: new Date().toISOString(),
+      completedAt: now,
+      updatedAt: now,
     });
     triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task completed!' });
-    toast.success(`Completed "${task.title}"`);
+    toast.success(`Completed "${task.title}"`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveTask({
+            ...task,
+            stageId: prevStageId,
+            completedAt: prevCompletedAt,
+            updatedAt: new Date().toISOString(),
+          });
+        },
+      },
+    });
+  };
+
+  const restoreTask = async (task: Task) => {
+    if (!openStage) return;
+    await saveTask({
+      ...task,
+      stageId: openStage.id,
+      completedAt: null,
+      updatedAt: new Date().toISOString(),
+    });
+    toast.success(`Restored "${task.title}"`);
   };
 
   const logHabitToday = async (habitId: string, title: string, polarity: 'good' | 'bad') => {
@@ -187,30 +221,38 @@ export function HomePage({ onNavigate }: HomePageProps) {
               <p className="py-4 text-xs text-muted-foreground">Nothing due today.</p>
             ) : (
               <div className="divide-y divide-border/70 border-t border-border/70">
-                {displayTodayTasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => completeTask(t)}
-                      className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#1e3a8a]/50 text-transparent transition-colors hover:border-[#1e3a8a] hover:bg-[#1e3a8a]/10 hover:text-[#1e3a8a] dark:border-[#93b4f8]/50 dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
-                      title="Mark complete"
+                <AnimatePresence initial={false}>
+                  {displayTodayTasks.map((t) => (
+                    <motion.div
+                      key={t.id}
+                      layout="position"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="flex-1 truncate text-sm font-medium text-foreground">
-                      {t.title}
-                    </span>
-                    {t.dueDate && t.dueDate < today && (
-                      <Badge variant="destructive">Overdue</Badge>
-                    )}
-                    {!t.dueDate && (
-                      <span className="text-[11px] text-muted-foreground">Open</span>
-                    )}
-                  </div>
-                ))}
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.84 }}
+                        onClick={() => completeTask(t)}
+                        className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#1e3a8a]/50 text-transparent transition-colors hover:border-[#1e3a8a] hover:bg-[#1e3a8a]/10 hover:text-[#1e3a8a] dark:border-[#93b4f8]/50 dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
+                        title="Mark complete"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </motion.button>
+                      <span className="flex-1 truncate text-sm font-medium text-foreground">
+                        {t.title}
+                      </span>
+                      {t.dueDate && t.dueDate < today && (
+                        <Badge variant="destructive">Overdue</Badge>
+                      )}
+                      {!t.dueDate && (
+                        <span className="text-[11px] text-muted-foreground">Open</span>
+                      )}
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
             )}
           </div>
@@ -231,29 +273,84 @@ export function HomePage({ onNavigate }: HomePageProps) {
               </p>
             ) : (
               <div className="divide-y divide-border/70 border-t border-border/70">
-                {tomorrowTasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-all duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => completeTask(t)}
-                      className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] cursor-pointer"
-                      title="Mark complete"
+                <AnimatePresence initial={false}>
+                  {tomorrowTasks.map((t) => (
+                    <motion.div
+                      key={t.id}
+                      layout="position"
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, x: 16, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 transition-colors duration-150 hover:bg-foreground/[0.045] hover:shadow-[inset_0_0_0_1px_var(--border)]"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="flex-1 truncate text-sm font-medium text-foreground">
-                      {t.title}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">Tomorrow</span>
-                  </div>
-                ))}
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.84 }}
+                        onClick={() => completeTask(t)}
+                        className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] cursor-pointer"
+                        title="Mark complete"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </motion.button>
+                      <span className="flex-1 truncate text-sm font-medium text-foreground">
+                        {t.title}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">Tomorrow</span>
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
             )}
           </div>
         </div>
+
+        {/* Minimalist Completed Today disclosure */}
+        {completedTodayTasks.length > 0 && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setShowCompletedToday((s) => !s)}
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+            >
+              {showCompletedToday ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              <span>Completed today · {completedTodayTasks.length}</span>
+            </button>
+            <AnimatePresence initial={false}>
+              {showCompletedToday && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="mt-2 divide-y divide-border/60 overflow-hidden border-t border-border/60"
+                >
+                  {completedTodayTasks.map((t) => (
+                    <div
+                      key={t.id}
+                      className="-mx-2.5 flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-muted-foreground transition-colors hover:bg-foreground/[0.035]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => restoreTask(t)}
+                        title="Undo completion"
+                        className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="flex-1 truncate text-sm line-through">{t.title}</span>
+                      <span className="text-[11px]">Done</span>
+                    </div>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
       </section>
 
       {/* Section 2: Habits — Dark Forest Green Band */}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { DataProvider, useWorkspace } from '@/data/DataProvider';
@@ -29,7 +29,18 @@ function WorkspaceApp() {
     (window.location.pathname.endsWith('/menubar') ||
       window.location.hash.startsWith('#/menubar'));
 
+  useEffect(() => {
+    if (!isMenuBarRoute) return;
+    document.documentElement.classList.add('menubar-mode');
+    return () => {
+      document.documentElement.classList.remove('menubar-mode');
+    };
+  }, [isMenuBarRoute]);
+
   if (!ready) {
+    if (isMenuBarRoute) {
+      return <div className="h-full w-full bg-transparent" />;
+    }
     return (
       <div className="flex h-full w-full items-center justify-center bg-background text-xs text-muted-foreground">
         Loading workspace...
@@ -39,10 +50,17 @@ function WorkspaceApp() {
 
   if (isMenuBarRoute) {
     return (
-      <>
+      <div className="h-full w-full bg-transparent p-2.5">
         <MenuBarPopover standalone />
-        <Toaster position="bottom-center" theme={resolvedTheme} richColors={false} />
-      </>
+        <Toaster
+          position="bottom-center"
+          theme={resolvedTheme}
+          richColors={false}
+          toastOptions={{
+            className: '!rounded-xl !border !border-border !bg-card !text-foreground !shadow-lg !text-[11px]',
+          }}
+        />
+      </div>
     );
   }
 

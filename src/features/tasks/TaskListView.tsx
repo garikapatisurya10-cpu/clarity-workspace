@@ -3,6 +3,8 @@ import {
   Calendar,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   Flag,
   ListChecks,
   SlidersHorizontal,
@@ -56,6 +58,7 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
   const [groupBy, setGroupBy] = useState<GroupBy>('none');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showCompleted, setShowCompleted] = useState(false);
 
   const stageMap = useMemo(() => new Map(stages.map((s) => [s.id, s])), [stages]);
   const milestoneMap = useMemo(() => new Map(milestones.map((m) => [m.id, m])), [milestones]);
@@ -217,22 +220,56 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
     setSelectMode(false);
   };
 
+  const splitCompleted = groupBy === 'none' && stageFilter === 'all';
+
+  const activeTasks = useMemo(
+    () =>
+      splitCompleted
+        ? processedTasks.filter((t) => !(stageMap.get(t.stageId)?.isCompleted ?? false))
+        : processedTasks,
+    [processedTasks, splitCompleted, stageMap],
+  );
+
+  const completedTasks = useMemo(
+    () =>
+      splitCompleted
+        ? processedTasks
+            .filter((t) => stageMap.get(t.stageId)?.isCompleted ?? false)
+            .sort((a, b) =>
+              (b.completedAt ?? b.updatedAt).localeCompare(a.completedAt ?? a.updatedAt),
+            )
+        : [],
+    [processedTasks, splitCompleted, stageMap],
+  );
+
   const handleBulkUpdate = async (patch: Partial<Task>, message: string) => {
     const targets = tasks.filter((t) => selectedIds.has(t.id));
     if (targets.length === 0) return;
     const now = new Date().toISOString();
-    await saveTasks(targets.map((t) => ({ ...t, ...patch, updatedAt: now })));
+    const completedPatch: Partial<Task> =
+      patch.stageId !== undefined
+        ? { completedAt: stageMap.get(patch.stageId)?.isCompleted ? now : null }
+        : {};
+    await saveTasks(targets.map((t) => ({ ...t, ...patch, ...completedPatch, updatedAt: now })));
     toast.success(`${message} (${targets.length} ${targets.length === 1 ? 'task' : 'tasks'})`);
     exitSelectMode();
   };
 
   const handleBulkDelete = async () => {
-    const ids = Array.from(selectedIds);
-    for (const id of ids) {
-      await deleteTask(id);
+    const snapshots = tasks.filter((t) => selectedIds.has(t.id));
+    if (snapshots.length === 0) return;
+    for (const t of snapshots) {
+      await deleteTask(t.id);
     }
-    toast.success(`Deleted ${ids.length} ${ids.length === 1 ? 'task' : 'tasks'}`);
     exitSelectMode();
+    toast.success(`Deleted ${snapshots.length} ${snapshots.length === 1 ? 'task' : 'tasks'}`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveTasks(snapshots);
+        },
+      },
+    });
   };
 
   const handleQuickToggle = async (e: React.MouseEvent, task: Task) => {
@@ -242,15 +279,32 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
     const nextStage = isDone ? defaultOpenStage : completedStage;
     if (!nextStage) return;
 
+    const prevStageId = task.stageId;
+    const prevCompletedAt = task.completedAt ?? null;
+    const now = new Date().toISOString();
+
     await saveTask({
       ...task,
       stageId: nextStage.id,
-      updatedAt: new Date().toISOString(),
+      completedAt: isDone ? null : now,
+      updatedAt: now,
     });
     if (!isDone) {
       triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task completed!' });
     }
-    toast.success(isDone ? `Moved to ${nextStage.name}` : `Completed "${task.title}"`);
+    toast.success(isDone ? `Restored "${task.title}"` : `Completed "${task.title}"`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveTask({
+            ...task,
+            stageId: prevStageId,
+            completedAt: prevCompletedAt,
+            updatedAt: new Date().toISOString(),
+          });
+        },
+      },
+    });
   };
 
   const hasSelection = selectedIds.size > 0;
@@ -264,8 +318,13 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
     const isChecked = selectedIds.has(task.id);
 
     return (
-      <div
+      <motion.div
         key={task.id}
+        layout="position"
+        initial={{ opacity: 0, y: -8, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, x: 18, height: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
         onClick={() => (selectMode ? toggleSelect(task.id) : onSelectTask(task))}
         className={cn(
           'group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-foreground/[0.035] cursor-pointer',
@@ -282,8 +341,9 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
             />
           </div>
         ) : (
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.82 }}
             onClick={(e) => handleQuickToggle(e, task)}
             className={cn(
               'flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer',
@@ -291,10 +351,10 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
                 ? 'border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e]'
                 : 'border-muted-foreground/45 hover:border-[#1e3a8a]',
             )}
-            title={isDone ? 'Mark incomplete' : 'Mark complete'}
+            title={isDone ? 'Undo completion' : 'Mark complete'}
           >
             {isDone && <CheckCircle2 className="h-3.5 w-3.5" />}
-          </button>
+          </motion.button>
         )}
 
         <div className="min-w-0 flex-1">
@@ -345,7 +405,7 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
             </span>
           )}
         </div>
-      </div>
+      </motion.div>
     );
   };
 
@@ -560,8 +620,55 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
           </p>
         </div>
       ) : groupBy === 'none' ? (
-        <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
-          {processedTasks.map(renderTaskRow)}
+        <div className="space-y-4">
+          {activeTasks.length > 0 ? (
+            <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
+              <AnimatePresence initial={false}>{activeTasks.map(renderTaskRow)}</AnimatePresence>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/50 py-10 text-center">
+              <p className="font-display text-sm font-bold text-foreground">All tasks completed</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Add a new task above or review completed tasks below.
+              </p>
+            </div>
+          )}
+
+          {/* Minimalist Collapsible Completed Tasks Drawer */}
+          {splitCompleted && completedTasks.length > 0 && (
+            <section className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowCompleted((s) => !s)}
+                className="inline-flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+              >
+                {showCompleted ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+                <span>Completed · {completedTasks.length}</span>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {showCompleted && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden"
+                  >
+                    <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card/70">
+                      <AnimatePresence initial={false}>
+                        {completedTasks.map(renderTaskRow)}
+                      </AnimatePresence>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
+          )}
         </div>
       ) : (
         <div className="space-y-5">
@@ -582,7 +689,7 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
                 <p className="mt-0.5 text-xs text-muted-foreground">{group.description}</p>
               </div>
               <div className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
-                {group.tasks.map(renderTaskRow)}
+                <AnimatePresence initial={false}>{group.tasks.map(renderTaskRow)}</AnimatePresence>
               </div>
             </section>
           ))}

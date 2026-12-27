@@ -21,6 +21,7 @@ export interface Task {
   stageId: string;
   order: number;
   milestoneId: string | null;
+  completedAt?: string | null; // ISO timestamp when completed (for daily/weekly analytics)
   createdAt: string;
   updatedAt: string;
 }
@@ -66,6 +67,8 @@ export interface CalendarEvent {
   recurrence: EventRecurrence;
   notes: string;
   coverId?: string;
+  completed?: boolean;
+  completedAt?: string | null;
   createdAt: string;
 }
 

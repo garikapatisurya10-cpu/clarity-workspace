@@ -288,3 +288,13 @@ h3,
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
 }
+
+/* Transparent, zero-overscroll lock for native macOS Menu Bar NSPanel */
+html.menubar-mode,
+html.menubar-mode body,
+html.menubar-mode #root {
+  background: transparent !important;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  touch-action: pan-y;
+}

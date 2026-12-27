@@ -1,30 +1,442 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, PhysicalPosition, WindowEvent,
+    Emitter, LogicalPosition, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
 };
+
+static PANEL_VISIBLE: AtomicBool = AtomicBool::new(false);
+static LAST_BLUR_HIDE_MS: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[cfg(target_os = "macos")]
+mod macos_panel {
+    use std::ffi::CStr;
+    use std::sync::OnceLock;
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::{msg_send, ClassType};
+    use objc2_app_kit::{
+        NSColor, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+    };
+    use objc2_foundation::{NSNumber, NSString};
+    use tauri::WebviewWindow;
+
+    const POPUP_MENU_WINDOW_LEVEL: isize = 101; // kCGPopUpMenuWindowLevel
+
+    unsafe extern "C-unwind" fn can_become_key_window(_this: &AnyObject, _sel: Sel) -> Bool {
+        Bool::YES
+    }
+
+    unsafe extern "C-unwind" fn can_become_main_window(_this: &AnyObject, _sel: Sel) -> Bool {
+        Bool::NO
+    }
+
+    fn get_panel_class() -> &'static AnyClass {
+        static PANEL_CLS: OnceLock<&'static AnyClass> = OnceLock::new();
+        PANEL_CLS.get_or_init(|| {
+            let name = CStr::from_bytes_with_nul(b"ClarityMenuBarPanel\0").unwrap();
+            if let Some(existing) = AnyClass::get(name) {
+                return existing;
+            }
+            let superclass = NSPanel::class();
+            let mut builder = ClassBuilder::new(name, superclass)
+                .expect("failed to register ClarityMenuBarPanel");
+            unsafe {
+                builder.add_method(
+                    objc2::sel!(canBecomeKeyWindow),
+                    can_become_key_window as unsafe extern "C-unwind" fn(&AnyObject, Sel) -> Bool,
+                );
+                builder.add_method(
+                    objc2::sel!(canBecomeMainWindow),
+                    can_become_main_window as unsafe extern "C-unwind" fn(&AnyObject, Sel) -> Bool,
+                );
+            }
+            builder.register()
+        })
+    }
+
+    pub fn configure_menubar_panel(win: &WebviewWindow) {
+        let Ok(raw_ns_win) = win.ns_window() else {
+            return;
+        };
+
+        unsafe {
+            let obj_ptr = raw_ns_win as *mut AnyObject;
+            let panel_cls = get_panel_class();
+            objc2::ffi::object_setClass(obj_ptr.cast(), (panel_cls as *const AnyClass).cast());
+
+            let panel: &NSPanel = &*(raw_ns_win as *const NSPanel);
+
+            // Non-activating floating panel: never activates NSApp, so menu bar expanders
+            // (Ice / Hidden Bar / Bartender) never collapse and full-screen apps stay active.
+            let current_mask = panel.styleMask();
+            panel.setStyleMask(
+                current_mask
+                    | NSWindowStyleMask::NonactivatingPanel
+                    | NSWindowStyleMask::FullSizeContentView,
+            );
+            panel.setFloatingPanel(true);
+            panel.setBecomesKeyOnlyIfNeeded(false);
+            panel.setHidesOnDeactivate(false);
+
+            // Appear across all Spaces and over full-screen applications
+            panel.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary
+                    | NSWindowCollectionBehavior::IgnoresCycle,
+            );
+
+            // Float cleanly above full-screen windows & menu bar
+            panel.setLevel(POPUP_MENU_WINDOW_LEVEL);
+
+            // Fully transparent window surface so rounded card + spring animation never clip
+            panel.setOpaque(false);
+            let clear = NSColor::clearColor();
+            panel.setBackgroundColor(Some(&clear));
+            panel.setHasShadow(false);
+            panel.setAlphaValue(0.0);
+        }
+
+        // Disable WKWebView back/forward swipe navigation & opaque background (no black space)
+        let _ = win.with_webview(|webview| unsafe {
+            let wk: *mut AnyObject = webview.inner().cast();
+            let _: () = msg_send![wk, setAllowsBackForwardNavigationGestures: Bool::NO];
+            let no_val: Retained<NSNumber> = NSNumber::new_bool(false);
+            let key = NSString::from_str("drawsBackground");
+            let _: () = msg_send![wk, setValue: &*no_val, forKey: &*key];
+        });
+    }
+
+    pub fn show_panel_smoothly(win: &WebviewWindow) {
+        let Ok(raw_ns_win) = win.ns_window() else {
+            let _ = win.show();
+            return;
+        };
+        unsafe {
+            let ns_win: &NSWindow = &*(raw_ns_win as *const NSWindow);
+            ns_win.setAlphaValue(0.0);
+            // Order front without activating NSApp (preserves menu bar expander & full-screen space)
+            ns_win.orderFrontRegardless();
+            ns_win.makeKeyWindow();
+
+            // Smooth native opacity fade-in synced with React spring entrance
+            let _: () = msg_send![
+                objc2::class!(NSAnimationContext),
+                beginGrouping
+            ];
+            let ctx: *mut AnyObject = msg_send![
+                objc2::class!(NSAnimationContext),
+                currentContext
+            ];
+            let _: () = msg_send![ctx, setDuration: 0.16_f64];
+            let animator: *mut AnyObject = msg_send![ns_win, animator];
+            let _: () = msg_send![animator, setAlphaValue: 1.0_f64];
+            let _: () = msg_send![
+                objc2::class!(NSAnimationContext),
+                endGrouping
+            ];
+        }
+    }
+
+    pub fn hide_panel_smoothly(win: &WebviewWindow) {
+        let Ok(raw_ns_win) = win.ns_window() else {
+            let _ = win.hide();
+            return;
+        };
+        unsafe {
+            let ns_win: &NSWindow = &*(raw_ns_win as *const NSWindow);
+            ns_win.setAlphaValue(0.0);
+            ns_win.orderOut(None);
+        }
+    }
+}
+
+fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) {
+    let scale = win.scale_factor().unwrap_or(2.0);
+    let win_w = 404.0;
+    let margin = 10.0;
+
+    if let Some(pos) = click_pos {
+        let click_logical_x = pos.x / scale;
+        let click_logical_y = pos.y / scale;
+
+        let mut target_x = click_logical_x - (win_w / 2.0);
+        let target_y = (click_logical_y + 6.0).max(26.0);
+
+        if let Ok(Some(monitor)) = win.current_monitor() {
+            let m_pos = monitor.position();
+            let m_size = monitor.size();
+            let min_x = (m_pos.x as f64 / scale) + margin;
+            let max_x = ((m_pos.x as f64 + m_size.width as f64) / scale) - win_w - margin;
+            target_x = target_x.clamp(min_x, max_x.max(min_x));
+        } else {
+            target_x = target_x.max(margin);
+        }
+
+        let _ = win.set_position(LogicalPosition::new(target_x, target_y));
+    } else if let Ok(Some(monitor)) = win.current_monitor() {
+        let m_pos = monitor.position();
+        let m_size = monitor.size();
+        let max_x = ((m_pos.x as f64 + m_size.width as f64) / scale) - win_w - 16.0;
+        let top_y = (m_pos.y as f64 / scale) + 32.0;
+        let _ = win.set_position(LogicalPosition::new(max_x.max(12.0), top_y));
+    }
+}
+
+fn show_menubar(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) {
+    position_menubar_window(win, click_pos);
+    PANEL_VISIBLE.store(true, Ordering::SeqCst);
+    let _ = win.emit("menubar-open", ());
+
+    #[cfg(target_os = "macos")]
+    macos_panel::show_panel_smoothly(win);
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn hide_menubar(win: &WebviewWindow) {
+    PANEL_VISIBLE.store(false, Ordering::SeqCst);
+    let _ = win.emit("menubar-close", ());
+
+    #[cfg(target_os = "macos")]
+    macos_panel::hide_panel_smoothly(win);
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win.hide();
+    }
+}
 
 fn toggle_menubar_window(app: &tauri::AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
     if let Some(win) = app.get_webview_window("menubar") {
-        if win.is_visible().unwrap_or(false) {
-            let _ = win.hide();
-        } else {
-            if let Some(pos) = click_pos {
-                let x = (pos.x - 190.0).max(12.0) as i32;
-                let y = (pos.y + 8.0) as i32;
-                let _ = win.set_position(PhysicalPosition::new(x, y));
-            }
-            let _ = win.show();
-            let _ = win.set_focus();
+        // Avoid reopen race when clicking the tray icon blurs the open panel moments before Click fires
+        let elapsed_since_blur = now_ms().saturating_sub(LAST_BLUR_HIDE_MS.load(Ordering::SeqCst));
+        if elapsed_since_blur < 220 {
+            return;
         }
+
+        if PANEL_VISIBLE.load(Ordering::SeqCst) {
+            hide_menubar(&win);
+        } else {
+            show_menubar(&win, click_pos);
+        }
+    }
+}
+
+#[tauri::command]
+fn close_menubar(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("menubar") {
+        hide_menubar(&win);
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateCheckResult {
+    current_version: String,
+    latest_version: String,
+    has_update: bool,
+    download_url: Option<String>,
+    release_url: Option<String>,
+    notes: String,
+}
+
+fn parse_semver(v: &str) -> (u64, u64, u64) {
+    let clean = v.trim().trim_start_matches('v');
+    let mut parts = clean.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+fn check_for_updates(app: tauri::AppHandle) -> Result<UpdateCheckResult, String> {
+    let current_version = app.package_info().version.to_string();
+    let api_url =
+        "https://api.github.com/repos/garikapatisurya10-cpu/clarity-workspace/releases/latest";
+
+    let output = std::process::Command::new("/usr/bin/curl")
+        .args([
+            "-fsSL",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: Clarity-Desktop-Updater",
+            api_url,
+        ])
+        .output()
+        .map_err(|e| format!("Failed to reach GitHub Releases: {e}"))?;
+
+    if !output.status.success() {
+        return Err("No published releases found yet. Push to main to publish the first release.".into());
+    }
+
+    let body: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("Invalid release metadata: {e}"))?;
+
+    let tag = body
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&current_version);
+    let latest_version = tag.trim_start_matches('v').to_string();
+    let release_url = body
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let notes = body
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let download_url = body
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .and_then(|assets| {
+            assets.iter().find_map(|asset| {
+                let name = asset.get("name")?.as_str()?;
+                if name.ends_with(".tar.gz") {
+                    asset.get("browser_download_url")?.as_str().map(|s| s.to_string())
+                } else {
+                    None
+                }
+            })
+        });
+
+    let has_update = parse_semver(&latest_version) > parse_semver(&current_version)
+        && download_url.is_some();
+
+    Ok(UpdateCheckResult {
+        current_version,
+        latest_version,
+        has_update,
+        download_url,
+        release_url,
+        notes,
+    })
+}
+
+#[tauri::command]
+fn install_update(app: tauri::AppHandle, download_url: String) -> Result<(), String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, download_url);
+        return Err("In-app update is currently supported on macOS.".into());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        const ALLOWED_PREFIX: &str =
+            "https://github.com/garikapatisurya10-cpu/clarity-workspace/releases/download/";
+        if !download_url.starts_with(ALLOWED_PREFIX) || !download_url.ends_with(".tar.gz") {
+            return Err("Untrusted update URL rejected.".into());
+        }
+
+        // Resolve the currently running Clarity.app bundle path
+        let exe_path =
+            std::env::current_exe().map_err(|e| format!("Cannot locate app binary: {e}"))?;
+        let app_bundle = exe_path
+            .parent() // MacOS
+            .and_then(|p| p.parent()) // Contents
+            .and_then(|p| p.parent()) // Clarity.app
+            .ok_or_else(|| "Unable to locate Clarity.app bundle".to_string())?;
+
+        if app_bundle.extension().and_then(|e| e.to_str()) != Some("app") {
+            return Err(
+                "In-app update only runs from an installed Clarity.app bundle.".into(),
+            );
+        }
+
+        let tmp_dir = std::env::temp_dir().join("clarity-updater");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir)
+            .map_err(|e| format!("Failed to create temp directory: {e}"))?;
+
+        let archive_path = tmp_dir.join("Clarity-update.tar.gz");
+        let dl = std::process::Command::new("/usr/bin/curl")
+            .args([
+                "-fsSL",
+                "-o",
+                archive_path.to_str().unwrap_or("/tmp/Clarity-update.tar.gz"),
+                &download_url,
+            ])
+            .status()
+            .map_err(|e| format!("Download failed: {e}"))?;
+        if !dl.success() {
+            return Err("Failed to download update archive.".into());
+        }
+
+        let extract = std::process::Command::new("/usr/bin/tar")
+            .args([
+                "-xzf",
+                archive_path.to_str().unwrap_or(""),
+                "-C",
+                tmp_dir.to_str().unwrap_or(""),
+            ])
+            .status()
+            .map_err(|e| format!("Extraction failed: {e}"))?;
+        if !extract.success() {
+            return Err("Failed to extract Clarity.app from archive.".into());
+        }
+
+        let new_app = tmp_dir.join("Clarity.app");
+        if !new_app.exists() {
+            return Err("Update archive did not contain Clarity.app.".into());
+        }
+
+        // Remove quarantine attribute so macOS launches the updated app smoothly
+        let _ = std::process::Command::new("/usr/bin/xattr")
+            .args(["-dr", "com.apple.quarantine", new_app.to_str().unwrap_or("")])
+            .status();
+
+        // Swap bundle and relaunch via a detached shell script after this process exits
+        let target_str = app_bundle.to_string_lossy().replace('\'', "'\\''");
+        let source_str = new_app.to_string_lossy().replace('\'', "'\\''");
+        let tmp_str = tmp_dir.to_string_lossy().replace('\'', "'\\''");
+        let pid = std::process::id();
+
+        let script = format!(
+            "while kill -0 {pid} 2>/dev/null; do sleep 0.15; done; \
+             rm -rf '{target_str}' && mv '{source_str}' '{target_str}' && \
+             rm -rf '{tmp_str}' && open -n '{target_str}'"
+        );
+
+        std::process::Command::new("/bin/sh")
+            .args(["-c", &script])
+            .spawn()
+            .map_err(|e| format!("Failed to schedule relaunch: {e}"))?;
+
+        app.exit(0);
+        Ok(())
     }
 }
 
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            close_menubar,
+            check_for_updates,
+            install_update
+        ])
         .setup(|app| {
             let open_main = MenuItem::with_id(app, "open_main", "Open Clarity", true, None::<&str>)?;
             let toggle_widget =
@@ -32,13 +444,14 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "Quit Clarity", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle_widget, &open_main, &quit])?;
 
-            let icon = Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-icon.png"))?;
 
             TrayIconBuilder::new()
-                .icon(icon)
+                .icon(tray_icon)
+                .icon_as_template(true)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .tooltip("Clarity — Personal Workspace")
+                .tooltip("Clarity — Quick Workspace")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open_main" => {
                         if let Some(win) = app.get_webview_window("main") {
@@ -63,12 +476,18 @@ fn main() {
                 })
                 .build(app)?;
 
-            // Auto-hide the menu bar popover when clicking outside it
+            // Configure Menu Bar window as a non-activating floating NSPanel on macOS
             if let Some(menubar_win) = app.get_webview_window("menubar") {
+                #[cfg(target_os = "macos")]
+                macos_panel::configure_menubar_panel(&menubar_win);
+
                 let win_clone = menubar_win.clone();
                 menubar_win.on_window_event(move |event| {
                     if let WindowEvent::Focused(false) = event {
-                        let _ = win_clone.hide();
+                        if PANEL_VISIBLE.load(Ordering::SeqCst) {
+                            LAST_BLUR_HIDE_MS.store(now_ms(), Ordering::SeqCst);
+                            hide_menubar(&win_clone);
+                        }
                     }
                 });
             }
