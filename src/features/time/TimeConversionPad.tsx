@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Check, Copy, Eraser, Loader2, Sparkles } from 'lucide-react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { askLocalLlm, evaluateSmartNoteLine, type SmartNoteResult } from '@/lib/smartNotes';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
@@ -162,21 +161,17 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
       return (
         <PopoverPrimitive.Root key={`cal-${res.year}-${res.monthIndex}`}>
           <PopoverPrimitive.Trigger asChild>
-            <motion.button
+            <button
               type="button"
-              initial={{ opacity: 0, x: 4 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
               title={`Open ${res.monthLabel} calendar`}
               className={cn(
-                'pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/80 px-2 py-0.5 text-foreground shadow-2xs transition-colors hover:bg-accent cursor-pointer',
-                compact ? 'text-[11px]' : 'text-xs',
+                'pointer-events-auto inline-flex h-[20px] max-w-full items-center gap-1 rounded-md border border-border/80 bg-secondary/80 px-2 text-foreground shadow-2xs transition-colors hover:bg-accent cursor-pointer',
+                compact ? 'text-[10.5px]' : 'text-[11px]',
               )}
             >
-              <CalendarIcon className="h-3 w-3 shrink-0 text-[#5c3a21] dark:text-[#d4a882]" />
+              <CalendarIcon className="h-2.5 w-2.5 shrink-0 text-[#5c3a21] dark:text-[#d4a882]" />
               <span className="truncate font-semibold">{res.monthLabel}</span>
-            </motion.button>
+            </button>
           </PopoverPrimitive.Trigger>
           <PopoverPrimitive.Portal>
             <PopoverPrimitive.Content
@@ -193,18 +188,14 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
     }
 
     return (
-      <motion.button
+      <button
         key={`${res.kind}-${res.copyText}`}
         type="button"
-        initial={{ opacity: 0, x: 4 }}
-        animate={{ opacity: 1, x: 0 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.14 }}
         onClick={() => copyResult(idx, res.copyText)}
         title={`Click to copy (${res.copyText})`}
         className={cn(
-          'pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/75 px-2 py-0.5 text-foreground shadow-2xs transition-colors hover:bg-accent cursor-pointer',
-          compact ? 'text-[11px]' : 'text-xs',
+          'pointer-events-auto inline-flex h-[20px] max-w-full items-center gap-1 rounded-md border border-border/80 bg-secondary/75 px-2 text-foreground shadow-2xs transition-colors hover:bg-accent cursor-pointer',
+          compact ? 'text-[10.5px]' : 'text-[11px]',
         )}
       >
         <span className="truncate font-semibold tabular-nums">{res.label}</span>
@@ -219,11 +210,11 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
           </span>
         )}
         {copiedIndex === idx ? (
-          <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+          <Check className="h-2.5 w-2.5 shrink-0 text-emerald-500" />
         ) : (
-          <Copy className="h-3 w-3 shrink-0 text-muted-foreground/70" />
+          <Copy className="h-2.5 w-2.5 shrink-0 text-muted-foreground/70" />
         )}
-      </motion.button>
+      </button>
     );
   };
 
@@ -255,7 +246,7 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
         )}
       </div>
 
-      {/* Antinote-style live split surface */}
+      {/* Antinote-style live split surface: crisp normal-height caret + 60fps inline results */}
       <div className="relative flex flex-1">
         <textarea
           ref={textareaRef}
@@ -264,17 +255,17 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
           onKeyDown={handleKeyDown}
           spellCheck={false}
           placeholder={
-            '9AM India to Germany\n27 Dec 2026\nnext thursday\n15% of 4800\nJanuary\nWhat is the capital of Portugal?'
+            '9AM India to Germany\n27 Dec 2026\nnext thursday\n15% of 4800\nJanuary\nWhat is the capital of Brazil?'
           }
           className={cn(
             'w-full flex-1 resize-none bg-transparent font-sans text-foreground placeholder:text-muted-foreground/45 focus:outline-none',
             compact
-              ? 'p-3.5 pr-[156px] text-[13px] leading-[2.15]'
-              : 'p-4 pr-[164px] text-[13.5px] leading-[2.15] sm:p-5 sm:pr-[252px] sm:text-[15px] sm:leading-[2.2]',
+              ? 'p-3.5 pr-[156px] text-[13px] leading-[22px]'
+              : 'p-4 pr-[164px] text-[14.5px] leading-[24px] sm:p-5 sm:pr-[252px]',
           )}
         />
 
-        {/* Live inline output column aligned line-by-line */}
+        {/* Live inline output column aligned 1:1 with each line */}
         <div
           aria-hidden="false"
           className={cn(
@@ -293,76 +284,67 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
                 key={idx}
                 className={cn(
                   'flex w-full items-center justify-end',
-                  compact ? 'h-[28px]' : 'h-[29px] sm:h-[33px]',
+                  compact ? 'h-[22px]' : 'h-[24px]',
                 )}
               >
-                <AnimatePresence mode="wait">
-                  {res ? (
-                    renderResultPill(res, idx)
-                  ) : llmAnswer ? (
-                    <PopoverPrimitive.Root key={`llm-ans-${idx}`}>
-                      <PopoverPrimitive.Trigger asChild>
-                        <motion.button
-                          type="button"
-                          initial={{ opacity: 0, x: 4 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0 }}
-                          className={cn(
-                            'pointer-events-auto inline-flex max-w-full items-center gap-1 rounded-lg border border-[#5c3a21]/30 bg-[#5c3a21]/10 px-2 py-0.5 text-foreground shadow-2xs transition-colors hover:bg-[#5c3a21]/18 dark:border-[#d4a882]/30 dark:bg-[#5c3a21]/30 cursor-pointer',
-                            compact ? 'text-[10.5px]' : 'text-xs',
-                          )}
-                          title="Click to read or copy AI answer"
-                        >
-                          <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#5c3a21] dark:text-[#d4a882]" />
-                          <span className="truncate font-medium">{llmAnswer}</span>
-                        </motion.button>
-                      </PopoverPrimitive.Trigger>
-                      <PopoverPrimitive.Portal>
-                        <PopoverPrimitive.Content
-                          align="end"
-                          sideOffset={6}
-                          collisionPadding={12}
-                          className="clarity-select-content z-50 w-72 space-y-2 rounded-2xl border border-border bg-popover p-3.5 text-xs text-popover-foreground shadow-2xl"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#5c3a21] dark:text-[#d4a882]">
-                              <Sparkles className="h-3 w-3" />
-                              Local AI
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => copyResult(idx, llmAnswer)}
-                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-                            >
-                              <Copy className="h-3 w-3" />
-                              Copy
-                            </button>
-                          </div>
-                          <p className="leading-relaxed text-foreground">{llmAnswer}</p>
-                        </PopoverPrimitive.Content>
-                      </PopoverPrimitive.Portal>
-                    </PopoverPrimitive.Root>
-                  ) : isQuestion || isLoading ? (
-                    <motion.button
-                      key={`llm-ask-${idx}`}
-                      type="button"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      onClick={() => void runLlmForLine(rawLine)}
-                      disabled={isLoading}
-                      title="Ask Local LLM (LM Studio / Ollama)"
-                      className="pointer-events-auto inline-flex items-center gap-1 rounded-lg border border-border/80 bg-secondary/70 px-2 py-0.5 text-[10.5px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-                    >
-                      {isLoading ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3 w-3 text-[#5c3a21] dark:text-[#d4a882]" />
-                      )}
-                      <span>{isLoading ? 'Thinking...' : 'Ask AI'}</span>
-                    </motion.button>
-                  ) : null}
-                </AnimatePresence>
+                {res ? (
+                  renderResultPill(res, idx)
+                ) : llmAnswer ? (
+                  <PopoverPrimitive.Root>
+                    <PopoverPrimitive.Trigger asChild>
+                      <button
+                        type="button"
+                        className={cn(
+                          'pointer-events-auto inline-flex h-[20px] max-w-full items-center gap-1 rounded-md border border-[#5c3a21]/30 bg-[#5c3a21]/10 px-2 text-foreground shadow-2xs transition-colors hover:bg-[#5c3a21]/18 dark:border-[#d4a882]/30 dark:bg-[#5c3a21]/30 cursor-pointer',
+                          compact ? 'text-[10.5px]' : 'text-[11px]',
+                        )}
+                        title="Click to read or copy AI answer"
+                      >
+                        <Sparkles className="h-2.5 w-2.5 shrink-0 text-[#5c3a21] dark:text-[#d4a882]" />
+                        <span className="truncate font-medium">{llmAnswer}</span>
+                      </button>
+                    </PopoverPrimitive.Trigger>
+                    <PopoverPrimitive.Portal>
+                      <PopoverPrimitive.Content
+                        align="end"
+                        sideOffset={6}
+                        collisionPadding={12}
+                        className="clarity-select-content z-50 w-72 space-y-2 rounded-2xl border border-border bg-popover p-3.5 text-xs text-popover-foreground shadow-2xl"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#5c3a21] dark:text-[#d4a882]">
+                            <Sparkles className="h-3 w-3" />
+                            Local AI
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyResult(idx, llmAnswer)}
+                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" />
+                            Copy
+                          </button>
+                        </div>
+                        <p className="leading-relaxed text-foreground">{llmAnswer}</p>
+                      </PopoverPrimitive.Content>
+                    </PopoverPrimitive.Portal>
+                  </PopoverPrimitive.Root>
+                ) : isQuestion || isLoading ? (
+                  <button
+                    type="button"
+                    onClick={() => void runLlmForLine(rawLine)}
+                    disabled={isLoading}
+                    title="Ask Local LLM (LM Studio / Ollama)"
+                    className="pointer-events-auto inline-flex h-[20px] items-center gap-1 rounded-md border border-border/80 bg-secondary/70 px-2 text-[10.5px] font-semibold text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+                  >
+                    {isLoading ? (
+                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-2.5 w-2.5 text-[#5c3a21] dark:text-[#d4a882]" />
+                    )}
+                    <span>{isLoading ? 'Thinking...' : 'Ask AI'}</span>
+                  </button>
+                ) : null}
               </div>
             );
           })}

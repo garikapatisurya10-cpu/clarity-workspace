@@ -501,6 +501,84 @@ export function evaluateSmartNoteLine(
   return null;
 }
 
+export interface LocalLlmStatus {
+  available: boolean;
+  provider: string;
+  endpoint: string;
+  activeModel: string;
+  models: string[];
+  message: string;
+}
+
+/**
+ * Checks whether a local LLM server (LM Studio :1234 or Ollama :11434) is running on this laptop.
+ */
+export async function detectLocalLlm(preferredEndpoint: string): Promise<LocalLlmStatus> {
+  const w =
+    typeof window !== 'undefined'
+      ? (window as unknown as {
+          __TAURI__?: {
+            core?: { invoke: <T>(cmd: string, args: Record<string, unknown>) => Promise<T> };
+          };
+        })
+      : null;
+
+  if (w?.__TAURI__?.core) {
+    return w.__TAURI__.core.invoke<LocalLlmStatus>('detect_local_llm', {
+      preferredEndpoint,
+    });
+  }
+
+  // Browser / PWA probe for local LM Studio or Ollama (requires CORS enabled on server)
+  const bases = [
+    preferredEndpoint.replace(/\/v1\/chat\/completions\/?$/, ''),
+    'http://127.0.0.1:1234',
+    'http://127.0.0.1:11434',
+  ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+
+  for (const base of bases) {
+    try {
+      const res = await fetch(`${base}/v1/models`, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { data?: Array<{ id?: string }> };
+      const models = (data.data ?? [])
+        .map((m) => m.id ?? '')
+        .filter((id) => id && !id.toLowerCase().includes('embed'));
+      const provider = base.includes(':11434') ? 'Ollama' : base.includes(':1234') ? 'LM Studio' : 'Local LLM';
+      if (models.length === 0) {
+        return {
+          available: false,
+          provider,
+          endpoint: `${base}/v1/chat/completions`,
+          activeModel: '',
+          models: [],
+          message: `${provider} server is running, but no chat model is loaded.`,
+        };
+      }
+      return {
+        available: true,
+        provider,
+        endpoint: `${base}/v1/chat/completions`,
+        activeModel: models[0],
+        models,
+        message: `Connected to ${provider} (${models[0]})`,
+      };
+    } catch {
+      // try next candidate
+    }
+  }
+
+  return {
+    available: false,
+    provider: 'None',
+    endpoint: preferredEndpoint,
+    activeModel: '',
+    models: [],
+    message:
+      'No local LLM detected on this device. Start LM Studio (port 1234) or Ollama (port 11434).',
+  };
+}
+
 /**
  * Calls a local OpenAI-compatible LLM (LM Studio on :1234 or Ollama on :11434).
  * Uses native Tauri command when inside macOS Clarity.app to avoid WKWebView CORS issues.
@@ -526,11 +604,17 @@ export async function askLocalLlm(
     });
   }
 
-  const res = await fetch(endpoint, {
+  const detected = await detectLocalLlm(endpoint);
+  if (!detected.available) {
+    throw new Error(detected.message);
+  }
+
+  const resolvedModel = model.trim() || detected.activeModel;
+  const res = await fetch(detected.endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      ...(model.trim() ? { model: model.trim() } : {}),
+      ...(resolvedModel ? { model: resolvedModel } : {}),
       messages: [
         {
           role: 'system',

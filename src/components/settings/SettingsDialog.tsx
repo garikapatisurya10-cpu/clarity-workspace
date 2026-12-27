@@ -33,6 +33,7 @@ import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { useWorkspace } from '@/data/DataProvider';
 import { workRepository } from '@/data/indexedDbRepository';
 import { exportBackupAsJson, exportTasksAsCsv } from '@/lib/exportUtils';
+import { detectLocalLlm, type LocalLlmStatus } from '@/lib/smartNotes';
 import type { BackupPayload } from '@/types/models';
 import { cn } from '@/lib/utils';
 
@@ -70,7 +71,30 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     'idle' | 'checking' | 'up-to-date' | 'available' | 'installing'
   >('idle');
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [llmChecking, setLlmChecking] = useState(false);
+  const [llmStatus, setLlmStatus] = useState<LocalLlmStatus | null>(null);
   const isDesktopApp = Boolean(getTauriCore());
+
+  const handleDetectLocalLlm = async () => {
+    setLlmChecking(true);
+    try {
+      const status = await detectLocalLlm(preferences.localLlmEndpoint);
+      setLlmStatus(status);
+      if (status.available) {
+        updatePreferences({
+          localLlmEndpoint: status.endpoint,
+          localLlmModel: status.activeModel,
+        });
+        toast.success(status.message);
+      } else {
+        toast.error(status.message);
+      }
+    } catch {
+      toast.error('Could not check for local LLM on this laptop.');
+    } finally {
+      setLlmChecking(false);
+    }
+  };
 
   const handleCheckForUpdates = async () => {
     const core = getTauriCore();
@@ -291,41 +315,38 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                 <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
                 Smart Notes · Local AI
               </p>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updatePreferences({
-                      localLlmEndpoint: 'http://127.0.0.1:1234/v1/chat/completions',
-                    })
-                  }
-                  className={cn(
-                    'rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
-                    preferences.localLlmEndpoint.includes(':1234')
-                      ? 'bg-secondary text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  LM Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updatePreferences({
-                      localLlmEndpoint: 'http://127.0.0.1:11434/v1/chat/completions',
-                    })
-                  }
-                  className={cn(
-                    'rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer',
-                    preferences.localLlmEndpoint.includes(':11434')
-                      ? 'bg-secondary text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  Ollama
-                </button>
-              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={llmChecking}
+                onClick={handleDetectLocalLlm}
+                className="h-7 rounded-lg px-2.5 text-[11px] font-semibold"
+              >
+                {llmChecking ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : llmStatus?.available ? (
+                  <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <RefreshCw className="h-3 w-3" />
+                )}
+                {llmChecking ? 'Scanning...' : 'Detect Local LLM'}
+              </Button>
             </div>
+
+            {llmStatus && (
+              <div
+                className={cn(
+                  'rounded-lg border px-2.5 py-1.5 text-[11px]',
+                  llmStatus.available
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                    : 'border-destructive/30 bg-destructive/10 text-destructive',
+                )}
+              >
+                {llmStatus.message}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <Input
                 value={preferences.localLlmEndpoint}
@@ -341,9 +362,9 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               />
             </div>
             <p className="text-[10.5px] text-muted-foreground">
-              End a line with <code className="font-mono">?</code> or press{' '}
-              <code className="font-mono">⌘↵</code> in Smart Notes. Press{' '}
-              <code className="font-mono">⌥C</code> anywhere on macOS to open Smart Notes.
+              Auto-detects LM Studio (:1234) or Ollama (:11434) offline. End a line with{' '}
+              <code className="font-mono">?</code> or press <code className="font-mono">⌘↵</code>{' '}
+              in Smart Notes. Press <code className="font-mono">⌥C</code> anywhere on macOS.
             </p>
           </div>
 

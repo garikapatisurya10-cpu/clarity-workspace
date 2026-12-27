@@ -421,12 +421,140 @@ fn install_update(app: tauri::AppHandle, download_url: String) -> Result<(), Str
     }
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalLlmStatus {
+    available: bool,
+    provider: String,
+    endpoint: String,
+    active_model: String,
+    models: Vec<String>,
+    message: String,
+}
+
+fn probe_openai_models(base_url: &str) -> Option<Vec<String>> {
+    let models_url = format!("{}/v1/models", base_url.trim_end_matches('/'));
+    let output = std::process::Command::new("/usr/bin/curl")
+        .args(["-fsS", "--max-time", "2", &models_url])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    let models: Vec<String> = parsed
+        .get("data")
+        .and_then(|d| d.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+                .filter(|id| !id.to_lowercase().contains("embed"))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(models)
+}
+
+fn base_url_from_endpoint(endpoint: &str) -> Option<String> {
+    let trimmed = endpoint.trim();
+    if !trimmed.starts_with("http://127.0.0.1:") && !trimmed.starts_with("http://localhost:") {
+        return None;
+    }
+    if let Some(idx) = trimmed.find("/v1/") {
+        Some(trimmed[..idx].to_string())
+    } else {
+        Some(trimmed.trim_end_matches('/').to_string())
+    }
+}
+
+#[tauri::command]
+fn detect_local_llm(preferred_endpoint: String) -> LocalLlmStatus {
+    let mut candidates: Vec<(&str, String)> = Vec::new();
+    if let Some(base) = base_url_from_endpoint(&preferred_endpoint) {
+        let provider = if base.contains(":11434") {
+            "Ollama"
+        } else if base.contains(":1234") {
+            "LM Studio"
+        } else {
+            "Local LLM"
+        };
+        candidates.push((provider, base));
+    }
+    for (provider, base) in [
+        ("LM Studio", "http://127.0.0.1:1234".to_string()),
+        ("Ollama", "http://127.0.0.1:11434".to_string()),
+    ] {
+        if !candidates.iter().any(|(_, b)| b == &base) {
+            candidates.push((provider, base));
+        }
+    }
+
+    for (provider, base) in candidates {
+        if let Some(models) = probe_openai_models(&base) {
+            let active_model = models.first().cloned().unwrap_or_default();
+            let endpoint = format!("{base}/v1/chat/completions");
+            if active_model.is_empty() {
+                return LocalLlmStatus {
+                    available: false,
+                    provider: provider.to_string(),
+                    endpoint,
+                    active_model: String::new(),
+                    models,
+                    message: format!(
+                        "{provider} server is running, but no chat model is loaded. Load a model in {provider}."
+                    ),
+                };
+            }
+            return LocalLlmStatus {
+                available: true,
+                provider: provider.to_string(),
+                endpoint,
+                active_model: active_model.clone(),
+                models,
+                message: format!("Connected to {provider} ({active_model})"),
+            };
+        }
+    }
+
+    // Check if LM Studio or Ollama is installed on this laptop
+    let home = std::env::var("HOME").unwrap_or_default();
+    let has_lms = std::path::Path::new(&format!("{home}/.lmstudio/bin/lms")).exists()
+        || std::path::Path::new("/Applications/LM Studio.app").exists();
+    let has_ollama = std::path::Path::new("/opt/homebrew/bin/ollama").exists()
+        || std::path::Path::new("/usr/local/bin/ollama").exists()
+        || std::path::Path::new("/Applications/Ollama.app").exists();
+
+    let message = if has_lms {
+        "LM Studio is installed, but its local server is OFF. Open LM Studio → Developer → Start Server (or run `lms server start`).".to_string()
+    } else if has_ollama {
+        "Ollama is installed, but its server is not running. Open Ollama or run `ollama serve`.".to_string()
+    } else {
+        "No local LLM found on this laptop. Install LM Studio or Ollama to use offline Smart Notes AI.".to_string()
+    };
+
+    LocalLlmStatus {
+        available: false,
+        provider: "None".to_string(),
+        endpoint: preferred_endpoint,
+        active_model: String::new(),
+        models: Vec::new(),
+        message,
+    }
+}
+
 #[tauri::command]
 fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<String, String> {
-    let trimmed_ep = endpoint.trim();
-    if !trimmed_ep.starts_with("http://127.0.0.1:") && !trimmed_ep.starts_with("http://localhost:") {
-        return Err("Only local endpoints (127.0.0.1 / localhost) are permitted for Local AI.".into());
+    let detected = detect_local_llm(endpoint.clone());
+    if !detected.available {
+        return Err(detected.message);
     }
+
+    let resolved_endpoint = detected.endpoint;
+    let resolved_model = if model.trim().is_empty() {
+        detected.active_model
+    } else {
+        model.trim().to_string()
+    };
 
     let mut payload = serde_json::json!({
         "messages": [
@@ -443,8 +571,8 @@ fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<Stri
         "max_tokens": 140
     });
 
-    if !model.trim().is_empty() {
-        payload["model"] = serde_json::Value::String(model.trim().to_string());
+    if !resolved_model.is_empty() {
+        payload["model"] = serde_json::Value::String(resolved_model);
     }
 
     let body_str = serde_json::to_string(&payload)
@@ -454,21 +582,21 @@ fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<Stri
         .args([
             "-fsS",
             "--max-time",
-            "18",
+            "25",
             "-X",
             "POST",
             "-H",
             "Content-Type: application/json",
             "-d",
             &body_str,
-            trimmed_ep,
+            &resolved_endpoint,
         ])
         .output()
         .map_err(|e| format!("Could not reach local LLM server: {e}"))?;
 
     if !output.status.success() {
         return Err(
-            "Local LLM server not running. Start LM Studio (port 1234) or Ollama (port 11434)."
+            "Local LLM rejected the request. Make sure a chat model is loaded in LM Studio or Ollama."
                 .into(),
         );
     }
@@ -506,6 +634,7 @@ fn main() {
             close_menubar,
             check_for_updates,
             install_update,
+            detect_local_llm,
             ask_local_llm
         ])
         .setup(|app| {
