@@ -6,6 +6,7 @@ export interface AppPreferences {
   userName: string;
   workProfileEnabled: boolean;
   menuBarWidgetEnabled: boolean;
+  localAiEnabled: boolean;
   localLlmEndpoint: string;
   localLlmModel: string;
   globalShortcutEnabled: boolean;
@@ -19,6 +20,7 @@ const DEFAULT_PREFS: AppPreferences = {
   userName: 'Surya',
   workProfileEnabled: true,
   menuBarWidgetEnabled: true,
+  localAiEnabled: false,
   localLlmEndpoint: 'http://127.0.0.1:1234/v1/chat/completions',
   localLlmModel: '',
   globalShortcutEnabled: true,
@@ -48,6 +50,10 @@ function loadPreferences(): AppPreferences {
         typeof parsed.menuBarWidgetEnabled === 'boolean'
           ? parsed.menuBarWidgetEnabled
           : DEFAULT_PREFS.menuBarWidgetEnabled,
+      localAiEnabled:
+        typeof parsed.localAiEnabled === 'boolean'
+          ? parsed.localAiEnabled
+          : DEFAULT_PREFS.localAiEnabled,
       localLlmEndpoint:
         typeof parsed.localLlmEndpoint === 'string' && parsed.localLlmEndpoint.trim()
           ? parsed.localLlmEndpoint

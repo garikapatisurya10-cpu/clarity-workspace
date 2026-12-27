@@ -72,7 +72,7 @@ function WorkspaceApp() {
 
   if (isMenuBarRoute) {
     return (
-      <div className="h-full w-full bg-transparent p-2.5">
+      <div className="h-full w-full bg-transparent px-2.5 pb-2.5 pt-0.5">
         <MenuBarPopover standalone />
         <Toaster
           position="bottom-center"

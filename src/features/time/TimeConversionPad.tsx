@@ -144,6 +144,7 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!preferences.localAiEnabled) return;
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       const el = e.currentTarget;
@@ -228,8 +229,14 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
       {/* Subtle top bar */}
       <div className="flex items-center justify-between border-b border-border/70 px-3.5 py-2 text-[11px] text-muted-foreground">
         <span className="truncate">
-          Time, dates, math, months · end with <code className="font-mono">?</code> or{' '}
-          <code className="font-mono">⌘↵</code> for Local AI
+          {preferences.localAiEnabled ? (
+            <>
+              Time, dates, math, months · end with <code className="font-mono">?</code> or{' '}
+              <code className="font-mono">⌘↵</code> for Local AI
+            </>
+          ) : (
+            'Time zones, dates, relative days, math, and month calendars'
+          )}
         </span>
         {text.trim().length > 0 && (
           <button
@@ -275,9 +282,10 @@ export function TimeConversionPad({ compact = false, autoFocus = false }: TimeCo
         >
           {results.map((res, idx) => {
             const rawLine = lines[idx]?.trim() ?? '';
-            const llmAnswer = rawLine ? llmAnswers[rawLine] : undefined;
-            const isQuestion = !res && rawLine.length > 2 && rawLine.endsWith('?');
-            const isLoading = llmLoadingLine === rawLine;
+            const llmAnswer = preferences.localAiEnabled && rawLine ? llmAnswers[rawLine] : undefined;
+            const isQuestion =
+              preferences.localAiEnabled && !res && rawLine.length > 2 && rawLine.endsWith('?');
+            const isLoading = preferences.localAiEnabled && llmLoadingLine === rawLine;
 
             return (
               <div

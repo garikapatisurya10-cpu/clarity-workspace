@@ -66,6 +66,10 @@ export function ScratchbookPage() {
   });
 
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const swipeAccumRef = useRef(0);
+  const swipeTimerRef = useRef<number | null>(null);
+  const lastSwipeRef = useRef(0);
   const typingTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -211,6 +215,48 @@ export function ScratchbookPage() {
     }
     toast.success('Note deleted');
   };
+
+  const activeIndex = activeNote ? scratchNotes.findIndex((n) => n.id === activeNote.id) : -1;
+
+  // Antinote-style two-finger horizontal swipe to flip smoothly between notes
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      if (absX > absY && absX > 1) {
+        e.preventDefault();
+        if (scratchNotes.length === 0) return;
+        const now = Date.now();
+        if (now - lastSwipeRef.current < 360) return;
+        swipeAccumRef.current += e.deltaX;
+        if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
+        swipeTimerRef.current = window.setTimeout(() => {
+          swipeAccumRef.current = 0;
+        }, 160);
+
+        if (swipeAccumRef.current >= 46) {
+          swipeAccumRef.current = 0;
+          lastSwipeRef.current = now;
+          if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
+            setSelectedId(scratchNotes[activeIndex + 1].id);
+          }
+        } else if (swipeAccumRef.current <= -46) {
+          swipeAccumRef.current = 0;
+          lastSwipeRef.current = now;
+          if (activeIndex > 0) {
+            setSelectedId(scratchNotes[activeIndex - 1].id);
+          }
+        }
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
+    };
+  }, [scratchNotes, activeIndex]);
 
   const plainText = extractPlainText(draftHtml);
   const wordCount = plainText ? plainText.split(/\s+/).length : 0;
@@ -482,8 +528,11 @@ export function ScratchbookPage() {
           </div>
         </div>
 
-        {/* Centered Rich Writing Canvas */}
-        <div className="flex-1 overflow-y-auto px-6 pb-16 pt-4 md:px-12 md:pt-8">
+        {/* Centered Rich Writing Canvas with Antinote Dot-Grid */}
+        <div
+          ref={canvasRef}
+          className="clarity-dot-grid flex-1 overflow-y-auto px-6 pb-16 pt-4 md:px-12 md:pt-8"
+        >
           <div className="relative mx-auto flex h-full max-w-[65ch] flex-col">
             {!plainText && (
               <span

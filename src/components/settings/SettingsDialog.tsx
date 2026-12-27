@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Sparkles,
   Sun,
+  Trash2,
   Upload,
   User,
 } from 'lucide-react';
@@ -67,6 +68,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const { exportAll, importAll } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [confirmDisableWork, setConfirmDisableWork] = useState(false);
+  const [confirmResetSpace, setConfirmResetSpace] = useState(false);
   const [updateState, setUpdateState] = useState<
     'idle' | 'checking' | 'up-to-date' | 'available' | 'installing'
   >('idle');
@@ -160,6 +162,30 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
       return;
     }
     setConfirmDisableWork(true);
+  };
+
+  const handleConfirmResetSpace = async () => {
+    await importAll({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      stages: [],
+      tasks: [],
+      habits: [],
+      habitLogs: [],
+      milestones: [],
+      events: [],
+      scratchNotes: [],
+    });
+    try {
+      const padKey = activeSpace === 'work' ? 'clarity-time-pad-work' : 'clarity-time-pad';
+      localStorage.removeItem(padKey);
+    } catch {
+      // ignore
+    }
+    setConfirmResetSpace(false);
+    toast.success(
+      `${activeSpace === 'work' ? 'Work' : 'Personal'} workspace cleared — ready to start fresh`,
+    );
   };
 
   const handleConfirmDisableWork = async () => {
@@ -308,64 +334,82 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
             </div>
           </div>
 
-          {/* Smart Notes & Local AI */}
+          {/* Smart Notes · Local AI (Optional, OFF by default for minimal RAM) */}
           <div className="space-y-2.5 border-t border-border pt-4">
-            <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
-                Smart Notes · Local AI
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={llmChecking}
-                onClick={handleDetectLocalLlm}
-                className="h-7 rounded-lg px-2.5 text-[11px] font-semibold"
-              >
-                {llmChecking ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : llmStatus?.available ? (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                ) : (
-                  <RefreshCw className="h-3 w-3" />
-                )}
-                {llmChecking ? 'Scanning...' : 'Detect Local LLM'}
-              </Button>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-muted-foreground" />
+                  Local AI in Smart Notes
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Optional offline LLM (LM Studio / Ollama). Keep off for minimal RAM.
+                </p>
+              </div>
+              <Switch
+                checked={preferences.localAiEnabled}
+                onCheckedChange={(checked) => {
+                  updatePreferences({ localAiEnabled: checked });
+                  setLlmStatus(null);
+                  toast.success(checked ? 'Local AI enabled' : 'Local AI turned off');
+                }}
+              />
             </div>
 
-            {llmStatus && (
-              <div
-                className={cn(
-                  'rounded-lg border px-2.5 py-1.5 text-[11px]',
-                  llmStatus.available
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'border-destructive/30 bg-destructive/10 text-destructive',
+            {preferences.localAiEnabled && (
+              <div className="space-y-2 rounded-xl border border-border/70 bg-muted/15 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    Local server connection
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={llmChecking}
+                    onClick={handleDetectLocalLlm}
+                    className="h-7 rounded-lg px-2.5 text-[11px] font-semibold"
+                  >
+                    {llmChecking ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : llmStatus?.available ? (
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <RefreshCw className="h-3 w-3" />
+                    )}
+                    {llmChecking ? 'Scanning...' : 'Detect Local LLM'}
+                  </Button>
+                </div>
+
+                {llmStatus && (
+                  <div
+                    className={cn(
+                      'rounded-lg border px-2.5 py-1.5 text-[11px]',
+                      llmStatus.available
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'border-destructive/30 bg-destructive/10 text-destructive',
+                    )}
+                  >
+                    {llmStatus.message}
+                  </div>
                 )}
-              >
-                {llmStatus.message}
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Input
+                    value={preferences.localLlmEndpoint}
+                    onChange={(e) => updatePreferences({ localLlmEndpoint: e.target.value })}
+                    placeholder="http://127.0.0.1:1234/v1/chat/completions"
+                    className="h-8 rounded-lg text-[11px] sm:col-span-2"
+                  />
+                  <Input
+                    value={preferences.localLlmModel}
+                    onChange={(e) => updatePreferences({ localLlmModel: e.target.value })}
+                    placeholder="Model (auto)"
+                    className="h-8 rounded-lg text-[11px]"
+                  />
+                </div>
               </div>
             )}
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <Input
-                value={preferences.localLlmEndpoint}
-                onChange={(e) => updatePreferences({ localLlmEndpoint: e.target.value })}
-                placeholder="http://127.0.0.1:1234/v1/chat/completions"
-                className="h-8 rounded-lg text-[11px] sm:col-span-2"
-              />
-              <Input
-                value={preferences.localLlmModel}
-                onChange={(e) => updatePreferences({ localLlmModel: e.target.value })}
-                placeholder="Model (auto)"
-                className="h-8 rounded-lg text-[11px]"
-              />
-            </div>
-            <p className="text-[10.5px] text-muted-foreground">
-              Auto-detects LM Studio (:1234) or Ollama (:11434) offline. End a line with{' '}
-              <code className="font-mono">?</code> or press <code className="font-mono">⌘↵</code>{' '}
-              in Smart Notes. Press <code className="font-mono">⌥C</code> anywhere on macOS.
-            </p>
           </div>
 
           {/* Local Data & Backup */}
@@ -396,6 +440,14 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               >
                 <Upload className="h-4 w-4 text-muted-foreground" />
                 Restore from Backup (.json)
+              </Button>
+              <Button
+                variant="outline"
+                className="justify-start border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setConfirmResetSpace(true)}
+              >
+                <Trash2 className="h-4 w-4" />
+                Reset {activeSpace === 'work' ? 'Work' : 'Personal'} Space (Start Fresh)
               </Button>
               <input
                 ref={fileInputRef}
@@ -460,6 +512,40 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
           </div>
         </div>
       </DialogContent>
+
+      {/* Confirmation Dialog when Resetting Active Profile */}
+      <Dialog open={confirmResetSpace} onOpenChange={setConfirmResetSpace}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              Reset {activeSpace === 'work' ? 'Work' : 'Personal'} Space?
+            </DialogTitle>
+            <DialogDescription>
+              This will permanently delete all tasks, habits, milestones, events, scratchbook
+              notes, and Smart Notes in your{' '}
+              <strong>{activeSpace === 'work' ? 'Work' : 'Personal'}</strong> profile so you can
+              start clean. Your other profile will remain untouched.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="border-t border-border pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setConfirmResetSpace(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleConfirmResetSpace}
+            >
+              Delete Everything
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Confirmation Dialog when Disabling Work Profile */}
       <Dialog open={confirmDisableWork} onOpenChange={setConfirmDisableWork}>

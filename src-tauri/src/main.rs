@@ -155,17 +155,19 @@ mod macos_panel {
     }
 }
 
-fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) {
+fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) -> f64 {
     let scale = win.scale_factor().unwrap_or(2.0);
     let win_w = 404.0;
     let margin = 10.0;
+    let mut arrow_x = win_w / 2.0;
 
     if let Some(pos) = click_pos {
         let click_logical_x = pos.x / scale;
         let click_logical_y = pos.y / scale;
 
         let mut target_x = click_logical_x - (win_w / 2.0);
-        let target_y = (click_logical_y + 6.0).max(26.0);
+        // Align popover caret tip directly under the macOS menu bar
+        let target_y = (click_logical_y + 1.0).max(24.0);
 
         if let Ok(Some(monitor)) = win.current_monitor() {
             let m_pos = monitor.position();
@@ -177,20 +179,25 @@ fn position_menubar_window(win: &WebviewWindow, click_pos: Option<PhysicalPositi
             target_x = target_x.max(margin);
         }
 
+        // Exact X position of the tray icon relative to the popover's left edge
+        arrow_x = (click_logical_x - target_x).clamp(36.0, win_w - 36.0);
+
         let _ = win.set_position(LogicalPosition::new(target_x, target_y));
     } else if let Ok(Some(monitor)) = win.current_monitor() {
         let m_pos = monitor.position();
         let m_size = monitor.size();
         let max_x = ((m_pos.x as f64 + m_size.width as f64) / scale) - win_w - 16.0;
-        let top_y = (m_pos.y as f64 / scale) + 32.0;
+        let top_y = (m_pos.y as f64 / scale) + 28.0;
         let _ = win.set_position(LogicalPosition::new(max_x.max(12.0), top_y));
     }
+
+    arrow_x
 }
 
 fn show_menubar(win: &WebviewWindow, click_pos: Option<PhysicalPosition<f64>>) {
-    position_menubar_window(win, click_pos);
+    let arrow_x = position_menubar_window(win, click_pos);
     PANEL_VISIBLE.store(true, Ordering::SeqCst);
-    let _ = win.emit("menubar-open", ());
+    let _ = win.emit("menubar-open", serde_json::json!({ "arrowX": arrow_x }));
 
     #[cfg(target_os = "macos")]
     macos_panel::show_panel_smoothly(win);

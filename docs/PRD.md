@@ -112,7 +112,7 @@
 
 ## 4. Non-Functional Requirements & Roadmap
 
-- **Performance:** Instant interactive loads (<1s), 60fps GPU-accelerated animations (`transform`, `clip-path`, `opacity`).
+- **Performance & Minimal RAM Mandate:** Instant interactive loads (<1s), 60fps GPU-accelerated animations (`transform`, `clip-path`, `opacity`), and strictly minimal RAM/CPU footprint on macOS & laptops. Any proposed enhancement with potential RAM, CPU, battery, or background-service impact must be explicitly called out before implementation.
 - **Privacy & Security:** 0 runtime `npm audit` vulnerabilities, 100% local IndexedDB storage in Phase 1, strict XSS sanitization on rich text notes.
 - **Phase 2 (Planned — Cloud Sync):** Implement `SupabaseRepository` behind `DataRepository` with Supabase Auth + Postgres Row-Level Security (RLS) for real-time sync across Windows, macOS, iPhone, and Android.
 - **Phase 3 (Planned — App Stores):** Package `dist/` with **Capacitor** (`@capacitor/ios` for Apple TestFlight / App Store, `@capacitor/android` for Google Play Store) and sign/notarize the Tauri v2 macOS `.dmg` for macOS App Store.

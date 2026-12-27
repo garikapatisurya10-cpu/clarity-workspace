@@ -301,3 +301,14 @@ html.menubar-mode #root {
   overscroll-behavior: none !important;
   touch-action: pan-y;
 }
+
+/* Antinote-inspired subtle tactile dot-grid paper canvas (pure CSS, 0 RAM) */
+.clarity-dot-grid {
+  background-image: radial-gradient(circle, rgba(20, 20, 23, 0.11) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: 10px 10px;
+}
+
+.dark .clarity-dot-grid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.085) 1px, transparent 1px);
+}

@@ -19,7 +19,7 @@ import {
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
-import { usePreferences, type WorkspaceSpace } from '@/components/settings/PreferencesProvider';
+import { usePreferences } from '@/components/settings/PreferencesProvider';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { resolveEvents } from '@/lib/events';
@@ -32,13 +32,6 @@ import {
   TasksIcon,
   TimeIcon,
 } from '@/components/brand/SectionIcons';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { TimeConversionPad } from '@/features/time/TimeConversionPad';
 import type { ScratchNote } from '@/types/models';
 
@@ -59,7 +52,10 @@ const HEADER_GRADIENTS: Record<MenuTab, { from: string; to: string }> = {
 
 interface TauriGlobal {
   event?: {
-    listen: (event: string, handler: () => void) => Promise<() => void>;
+    listen: <T = unknown>(
+      event: string,
+      handler: (ev: { payload?: T }) => void,
+    ) => Promise<() => void>;
   };
   core?: {
     invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -101,9 +97,16 @@ interface MenuBarPopoverProps {
   onClose?: () => void;
 }
 
+/**
+ * Antinote-inspired Scratchbook inside the Menu Bar:
+ * - Subtle tactile dot-grid paper surface
+ * - Two-finger horizontal swipe flips smoothly between notes (swipe past last creates a new note)
+ * - Minimal pagination dots + < > buttons at bottom, zero dropdown clutter
+ */
 function CompactScratchbook() {
-  const { scratchNotes, saveScratchNote } = useWorkspace();
+  const { scratchNotes, saveScratchNote, deleteScratchNote } = useWorkspace();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [slideDir, setSlideDir] = useState(1);
   const [draftHtml, setDraftHtml] = useState('');
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [font, setFont] = useState<WritingFont>(() => {
@@ -113,10 +116,14 @@ function CompactScratchbook() {
     } catch {
       // ignore
     }
-    return 'serif';
+    return 'sans';
   });
 
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const swipeZoneRef = useRef<HTMLDivElement | null>(null);
+  const swipeAccumRef = useRef(0);
+  const swipeTimerRef = useRef<number | null>(null);
+  const lastSwipeRef = useRef(0);
   const saveTimerRef = useRef<number | null>(null);
 
   const activeNote: ScratchNote | null = useMemo(() => {
@@ -126,6 +133,8 @@ function CompactScratchbook() {
     }
     return scratchNotes[0] ?? null;
   }, [scratchNotes, selectedId]);
+
+  const activeIndex = activeNote ? scratchNotes.findIndex((n) => n.id === activeNote.id) : -1;
 
   useEffect(() => {
     const clean = sanitizeNoteHtml(activeNote?.content ?? '');
@@ -141,6 +150,7 @@ function CompactScratchbook() {
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
     };
   }, []);
 
@@ -153,7 +163,7 @@ function CompactScratchbook() {
     }
   };
 
-  const handleCreateNote = async () => {
+  const handleCreateNote = useCallback(async () => {
     const now = new Date().toISOString();
     const note: ScratchNote = {
       id: createId(),
@@ -163,6 +173,7 @@ function CompactScratchbook() {
       createdAt: now,
       updatedAt: now,
     };
+    setSlideDir(1);
     await saveScratchNote(note);
     setSelectedId(note.id);
     setDraftHtml('');
@@ -170,7 +181,60 @@ function CompactScratchbook() {
       editorRef.current.innerHTML = '';
       editorRef.current.focus();
     }
-  };
+  }, [saveScratchNote]);
+
+  const goToIndex = useCallback(
+    (nextIdx: number) => {
+      if (nextIdx < 0 || nextIdx >= scratchNotes.length) return;
+      setSlideDir(nextIdx > activeIndex ? 1 : -1);
+      setSelectedId(scratchNotes[nextIdx].id);
+    },
+    [scratchNotes, activeIndex],
+  );
+
+  // Two-finger horizontal swipe flips between Scratchbook notes (Antinote behavior)
+  useEffect(() => {
+    const el = swipeZoneRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      const absX = Math.abs(e.deltaX);
+      const absY = Math.abs(e.deltaY);
+      if (absX > absY && absX > 1) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        const now = Date.now();
+        if (now - lastSwipeRef.current < 360) return;
+
+        swipeAccumRef.current += e.deltaX;
+        if (swipeTimerRef.current) window.clearTimeout(swipeTimerRef.current);
+        swipeTimerRef.current = window.setTimeout(() => {
+          swipeAccumRef.current = 0;
+        }, 160);
+
+        if (swipeAccumRef.current >= 42) {
+          swipeAccumRef.current = 0;
+          lastSwipeRef.current = now;
+          if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
+            goToIndex(activeIndex + 1);
+          } else if (extractPlainText(draftHtml)) {
+            // Swipe past last non-empty note -> create fresh Antinote card
+            void handleCreateNote();
+          }
+        } else if (swipeAccumRef.current <= -42) {
+          swipeAccumRef.current = 0;
+          lastSwipeRef.current = now;
+          if (activeIndex > 0) {
+            goToIndex(activeIndex - 1);
+          }
+        }
+      }
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [activeIndex, scratchNotes.length, draftHtml, goToIndex, handleCreateNote]);
 
   const scheduleSave = (rawHtml: string) => {
     const clean = sanitizeNoteHtml(rawHtml);
@@ -244,61 +308,32 @@ function CompactScratchbook() {
     await saveScratchNote({ ...activeNote, pinned: !activeNote.pinned });
   };
 
+  const handleDeleteCurrent = async () => {
+    if (!activeNote) return;
+    const snapshot = { ...activeNote };
+    await deleteScratchNote(activeNote.id);
+    const remaining = scratchNotes.filter((n) => n.id !== activeNote.id);
+    setSelectedId(remaining[0]?.id ?? null);
+    toast.success('Note deleted', {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveScratchNote(snapshot);
+          setSelectedId(snapshot.id);
+        },
+      },
+    });
+  };
+
   const plainText = extractPlainText(draftHtml);
 
   return (
-    <div className="flex h-full flex-col overflow-hidden rounded-xl border border-border/80 bg-paper shadow-2xs">
-      {/* Note selector & actions */}
-      <div className="flex items-center justify-between gap-1.5 border-b border-border/70 px-2.5 py-1.5">
-        <div className="min-w-0 flex-1">
-          {scratchNotes.length > 0 ? (
-            <Select value={activeNote?.id ?? ''} onValueChange={(val) => setSelectedId(val)}>
-              <SelectTrigger className="h-7 border-border/70 bg-card/80 px-2 text-[11px] font-medium">
-                <SelectValue placeholder="Select note" />
-              </SelectTrigger>
-              <SelectContent>
-                {scratchNotes.map((n) => (
-                  <SelectItem key={n.id} value={n.id}>
-                    {n.pinned ? '📌 ' : ''}
-                    {n.title || 'Untitled note'}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <span className="px-1 text-[11px] font-medium text-muted-foreground">
-              Quick scratchpad
-            </span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          {activeNote && (
-            <button
-              type="button"
-              onClick={handleTogglePin}
-              title={activeNote.pinned ? 'Unpin note' : 'Pin note'}
-              className={cn(
-                'rounded-md p-1 transition-colors hover:bg-accent cursor-pointer',
-                activeNote.pinned ? 'text-[#6b1d3a] dark:text-[#f5c2d4]' : 'text-muted-foreground',
-              )}
-            >
-              <Pin className="h-3 w-3" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleCreateNote}
-            title="New note"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[#6b1d3a] text-white transition-colors hover:bg-[#54162d] dark:bg-[#88254a] dark:hover:bg-[#9e2c57] cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Formatting + 3-Font Bar */}
-      <div className="flex items-center justify-between gap-1 border-b border-border/50 bg-background/40 px-2.5 py-1">
+    <div
+      ref={swipeZoneRef}
+      className="flex h-full flex-col overflow-hidden rounded-xl border border-border/80 bg-paper shadow-2xs"
+    >
+      {/* Slim Zen Toolbar: Formatting + Mixed-Case Fonts + New Note */}
+      <div className="flex items-center justify-between gap-1 border-b border-border/60 bg-card/55 px-2.5 py-1.5">
         <div className="inline-flex items-center gap-0.5">
           <button
             type="button"
@@ -346,70 +381,174 @@ function CompactScratchbook() {
           </button>
         </div>
 
-        <div className="inline-flex items-center rounded-md border border-border/70 bg-card/80 p-0.5 text-[10px]">
-          {(['serif', 'sans', 'comic'] as const).map((f) => (
+        <div className="flex items-center gap-1">
+          <div className="inline-flex items-center rounded-md border border-border/70 bg-card/80 p-0.5 text-[10px]">
+            {(['serif', 'sans', 'comic'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => switchFont(f)}
+                className={cn(
+                  'rounded px-1.5 py-0.5 capitalize transition-all cursor-pointer',
+                  f === 'serif' && 'font-serif',
+                  f === 'sans' && 'font-sans',
+                  f === 'comic' && 'font-[family-name:var(--font-comic-body)] font-bold',
+                  font === f
+                    ? 'bg-[#6b1d3a] text-white dark:bg-[#88254a]'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+
+          {activeNote && (
             <button
-              key={f}
               type="button"
-              onClick={() => switchFont(f)}
+              onClick={handleTogglePin}
+              title={activeNote.pinned ? 'Unpin note' : 'Pin note'}
               className={cn(
-                'rounded px-1.5 py-0.5 capitalize transition-all cursor-pointer',
-                f === 'serif' && 'font-serif',
-                f === 'sans' && 'font-sans',
-                f === 'comic' && 'font-[family-name:var(--font-comic-body)] font-bold',
-                font === f
-                  ? 'bg-[#6b1d3a] text-white dark:bg-[#88254a]'
-                  : 'text-muted-foreground hover:text-foreground',
+                'rounded-md p-1 transition-colors hover:bg-accent cursor-pointer',
+                activeNote.pinned ? 'text-[#6b1d3a] dark:text-[#f5c2d4]' : 'text-muted-foreground',
               )}
             >
-              {f}
+              <Pin className="h-3 w-3" />
             </button>
-          ))}
+          )}
+          <button
+            type="button"
+            onClick={() => void handleCreateNote()}
+            title="New note"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[#6b1d3a] text-white transition-colors hover:bg-[#54162d] dark:bg-[#88254a] dark:hover:bg-[#9e2c57] cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Paper Canvas */}
-      <div className="relative flex-1 overflow-y-auto overscroll-contain px-3.5 py-2.5 select-text">
-        {!plainText && (
-          <span
-            aria-hidden="true"
-            className={cn(
-              'pointer-events-none absolute left-3.5 top-2.5 text-muted-foreground/45 select-none',
-              font === 'serif'
-                ? 'font-serif text-[15px] leading-[1.7]'
-                : font === 'comic'
-                  ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.65]'
-                  : 'font-sans text-[13px] leading-[1.65]',
-            )}
+      {/* Antinote Dot-Grid Paper Canvas with smooth note flip */}
+      <div className="clarity-dot-grid relative flex-1 overflow-y-auto overscroll-contain px-4 py-3 select-text">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeNote?.id ?? 'blank'}
+            initial={{ opacity: 0, x: slideDir * 14 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -slideDir * 14 }}
+            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            className="relative min-h-[225px]"
           >
-            Jot a quick thought...
-          </span>
-        )}
-        <div
-          ref={editorRef}
-          contentEditable
-          suppressContentEditableWarning
-          role="textbox"
-          aria-multiline="true"
-          aria-label="Menu bar scratchbook editor"
-          onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          className={cn(
-            'min-h-[210px] w-full bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
-            font === 'serif'
-              ? 'font-serif text-[15px] leading-[1.7]'
-              : font === 'comic'
-                ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.65]'
-                : 'font-sans text-[13px] leading-[1.65]',
-          )}
-        />
+            {!plainText && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute left-0 top-0 text-muted-foreground/45 select-none',
+                  font === 'serif'
+                    ? 'font-serif text-[15px] leading-[1.65]'
+                    : font === 'comic'
+                      ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.6]'
+                      : 'font-sans text-[13.5px] leading-[1.6]',
+                )}
+              >
+                Jot anything... swipe ⇄ for notes
+              </span>
+            )}
+            <div
+              ref={(node) => {
+                editorRef.current = node;
+                if (node && document.activeElement !== node) {
+                  const clean = sanitizeNoteHtml(activeNote?.content ?? '');
+                  if (node.innerHTML !== clean) node.innerHTML = clean;
+                }
+              }}
+              contentEditable
+              suppressContentEditableWarning
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Menu bar scratchbook editor"
+              onInput={(e) => scheduleSave(e.currentTarget.innerHTML)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              className={cn(
+                'min-h-[225px] w-full bg-transparent text-foreground focus:outline-none [&_s]:line-through [&_strike]:line-through [&_u]:underline',
+                font === 'serif'
+                  ? 'font-serif text-[15px] leading-[1.65]'
+                  : font === 'comic'
+                    ? 'font-[family-name:var(--font-comic-body)] text-[14.5px] leading-[1.6]'
+                    : 'font-sans text-[13.5px] leading-[1.6]',
+              )}
+            />
+          </motion.div>
+        </AnimatePresence>
       </div>
 
-      {/* Quiet status footer */}
-      <div className="flex items-center justify-between border-t border-border/50 px-3 py-1 text-[10px] text-muted-foreground/75">
-        <span>{plainText ? `${plainText.split(/\s+/).length} words` : 'Empty note'}</span>
-        <span>{saveState === 'saving' ? 'Saving...' : 'Saved'}</span>
+      {/* Antinote-style Pagination Dots & Quiet Status Footer */}
+      <div className="flex items-center justify-between gap-2 border-t border-border/50 bg-card/45 px-2.5 py-1.5 text-[10px] text-muted-foreground">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={activeIndex <= 0}
+            onClick={() => goToIndex(activeIndex - 1)}
+            title="Previous note"
+            className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-30 cursor-pointer"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+
+          <div className="flex items-center gap-1 px-1">
+            {scratchNotes.slice(0, 7).map((n, idx) => (
+              <button
+                key={n.id}
+                type="button"
+                onClick={() => goToIndex(idx)}
+                title={n.title || `Note ${idx + 1}`}
+                className={cn(
+                  'h-1.5 rounded-full transition-all cursor-pointer',
+                  idx === activeIndex
+                    ? 'w-3.5 bg-[#6b1d3a] dark:bg-[#f5c2d4]'
+                    : 'w-1.5 bg-muted-foreground/35 hover:bg-muted-foreground/60',
+                )}
+              />
+            ))}
+            {scratchNotes.length === 0 && (
+              <span className="h-1.5 w-3.5 rounded-full bg-[#6b1d3a] dark:bg-[#f5c2d4]" />
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (activeIndex >= 0 && activeIndex < scratchNotes.length - 1) {
+                goToIndex(activeIndex + 1);
+              } else {
+                void handleCreateNote();
+              }
+            }}
+            title={
+              activeIndex < scratchNotes.length - 1 ? 'Next note' : 'New note'
+            }
+            className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span>
+            {scratchNotes.length > 0 ? `${activeIndex + 1}/${scratchNotes.length}` : '1/1'} ·{' '}
+            {saveState === 'saving' ? 'Saving...' : 'Saved'}
+          </span>
+          {activeNote && (
+            <button
+              type="button"
+              onClick={() => void handleDeleteCurrent()}
+              title="Delete note"
+              className="rounded p-0.5 text-muted-foreground/75 transition-colors hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -424,13 +563,11 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
   const [slideDir, setSlideDir] = useState(1);
   const [quickTask, setQuickTask] = useState('');
   const [openPulse, setOpenPulse] = useState(0);
+  const [arrowX, setArrowX] = useState<number | null>(null);
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
   const [showPastEvents, setShowPastEvents] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const swipeAccumRef = useRef(0);
-  const swipeResetTimerRef = useRef<number | null>(null);
-  const lastSwipeSwitchRef = useRef(0);
 
   const setTab = useCallback(
     (next: MenuTab) => {
@@ -446,21 +583,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     [tab],
   );
 
-  const switchSpace = useCallback(
-    (target: WorkspaceSpace) => {
-      if (!preferences.workProfileEnabled || target === activeSpace) return;
-      setSlideDir(target === 'work' ? 1 : -1);
-      setActiveSpace(target);
-    },
-    [preferences.workProfileEnabled, activeSpace, setActiveSpace],
-  );
-
-  const toggleSpace = useCallback(() => {
-    if (!preferences.workProfileEnabled) return;
-    switchSpace(activeSpace === 'personal' ? 'work' : 'personal');
-  }, [preferences.workProfileEnabled, activeSpace, switchSpace]);
-
-  // Listen to native Tauri "menubar-open" and "menubar-open-smart-notes" (Option+C) events
+  // Listen to native Tauri "menubar-open" (with exact tray arrowX) and "menubar-open-smart-notes"
   useEffect(() => {
     if (!standalone) return;
     const tauri = getTauri();
@@ -468,7 +591,10 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     let unlistenOpen: (() => void) | undefined;
     let unlistenSmart: (() => void) | undefined;
     tauri.event
-      .listen('menubar-open', () => {
+      .listen<{ arrowX?: number }>('menubar-open', (ev) => {
+        if (typeof ev.payload?.arrowX === 'number') {
+          setArrowX(ev.payload.arrowX);
+        }
         setOpenPulse((p) => p + 1);
       })
       .then((fn) => {
@@ -508,53 +634,18 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     return () => window.removeEventListener('keydown', onKey);
   }, [standalone]);
 
-  // Lock horizontal two-finger trackpad swipe: prevent WKWebView rubber-band / black space,
-  // and cleanly swipe between Personal <-> Work profiles!
+  // Prevent native horizontal overscroll/black-space across the widget
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-
-    const handleWheel = (e: WheelEvent) => {
-      const absX = Math.abs(e.deltaX);
-      const absY = Math.abs(e.deltaY);
-
-      if (absX > absY && absX > 1) {
-        // Always prevent native browser/WKWebView horizontal overscroll & back/forward swipe
+    const preventHorizontalBounce = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 1) {
         e.preventDefault();
-
-        if (!preferences.workProfileEnabled) return;
-
-        const now = Date.now();
-        if (now - lastSwipeSwitchRef.current < 420) return;
-
-        swipeAccumRef.current += e.deltaX;
-        if (swipeResetTimerRef.current) window.clearTimeout(swipeResetTimerRef.current);
-        swipeResetTimerRef.current = window.setTimeout(() => {
-          swipeAccumRef.current = 0;
-        }, 160);
-
-        if (swipeAccumRef.current >= 44) {
-          swipeAccumRef.current = 0;
-          if (activeSpace === 'personal') {
-            lastSwipeSwitchRef.current = now;
-            switchSpace('work');
-          }
-        } else if (swipeAccumRef.current <= -44) {
-          swipeAccumRef.current = 0;
-          if (activeSpace === 'work') {
-            lastSwipeSwitchRef.current = now;
-            switchSpace('personal');
-          }
-        }
       }
     };
-
-    el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', handleWheel);
-      if (swipeResetTimerRef.current) window.clearTimeout(swipeResetTimerRef.current);
-    };
-  }, [preferences.workProfileEnabled, activeSpace, switchSpace]);
+    el.addEventListener('wheel', preventHorizontalBounce, { passive: false });
+    return () => el.removeEventListener('wheel', preventHorizontalBounce);
+  }, []);
 
   const today = todayISO();
   const completedStageIds = useMemo(
@@ -695,500 +786,497 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
   const themeTitle =
     theme === 'light' ? 'Theme: Light' : theme === 'dark' ? 'Theme: Dark' : 'Theme: System';
 
+  // Caret horizontal position (relative to inner popover card, accounting for 10px wrapper padding)
+  const caretLeftStyle =
+    arrowX !== null ? { left: `${Math.max(24, Math.min(358, arrowX - 10))}px` } : { left: '50%' };
+
   return (
     <motion.div
       ref={rootRef}
       key={standalone ? `open-${openPulse}` : 'preview'}
-      initial={{ opacity: 0, y: -8, scale: 0.968 }}
+      initial={{ opacity: 0, y: -7, scale: 0.972 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
       className={cn(
-        'flex flex-col overflow-hidden rounded-2xl border border-border/80 text-foreground transition-colors duration-300',
-        activeTheme.canvasBgClass,
-        standalone
-          ? 'h-full w-full shadow-[0_18px_42px_-12px_rgba(0,0,0,0.28)] dark:shadow-[0_22px_48px_-10px_rgba(0,0,0,0.68)] ring-1 ring-black/6 dark:ring-white/10'
-          : 'h-[528px] w-[384px] shadow-2xl ring-1 ring-black/6 dark:ring-white/10',
+        'relative flex flex-col pt-2',
+        standalone ? 'h-full w-full' : 'h-[536px] w-[384px]',
       )}
     >
-      {/* Color-Coded Editorial Header Band (Clarity Option B Bristle Wave) */}
-      <div className="relative overflow-hidden px-3.5 py-2.5 text-white">
-        <div
-          key={`wave-${tab}`}
-          aria-hidden="true"
-          className="clarity-bristle-wave pointer-events-none absolute inset-y-0 left-0 flex"
-          style={{ width: 'calc(100% + 56px)' }}
-        >
-          <div
-            className="h-full flex-1"
-            style={{ background: `linear-gradient(90deg, ${gradient.from}, ${gradient.to})` }}
+      {/* Native macOS Popover Caret Pointer connecting cleanly to the Clarity Menu Bar icon */}
+      <div
+        aria-hidden="true"
+        style={caretLeftStyle}
+        className="pointer-events-none absolute top-0 z-30 -translate-x-1/2"
+      >
+        <svg width="20" height="10" viewBox="0 0 20 10" fill="none">
+          <path
+            d="M1 10 L8.4 1.9 C9.25 1 10.75 1 11.6 1.9 L19 10 Z"
+            fill={gradient.from}
           />
-          <svg
-            viewBox="0 0 56 100"
-            preserveAspectRatio="none"
-            className="-ml-px h-full w-14 shrink-0"
-          >
-            <path
-              d="M0,0 L20,0 C42,14 14,30 38,48 C52,60 16,78 40,100 L0,100 Z"
-              fill={gradient.to}
-            />
-          </svg>
-        </div>
+          <path
+            d="M1.5 9.6 L8.5 1.9 C9.3 1.05 10.7 1.05 11.5 1.9 L18.5 9.6"
+            stroke="rgba(255,255,255,0.22)"
+            strokeWidth="1"
+            strokeLinecap="round"
+          />
+        </svg>
+      </div>
 
-        <div className="relative z-10 flex items-center justify-between gap-2">
-          {/* Dynamic Logo + Section Name in Section Font */}
-          <div className="flex min-w-0 items-center gap-2">
-            <ClarityLogoMark section={tab} className="h-6 w-6 rounded-lg shadow-xs ring-1 ring-white/25" />
-            <div className="min-w-0">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={tab}
-                  initial={{ opacity: 0, y: 3 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -3 }}
-                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className={cn(
-                    activeTheme.fontClass,
-                    'truncate leading-none text-white',
-                    tab === 'scratchbook' ? 'text-[19px] tracking-[0.06em]' : 'text-[15px] font-bold tracking-[-0.02em]',
-                  )}
+      {/* Main Popover Surface */}
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 text-foreground transition-colors duration-300',
+          activeTheme.canvasBgClass,
+          standalone
+            ? 'shadow-[0_18px_42px_-12px_rgba(0,0,0,0.3)] dark:shadow-[0_22px_48px_-10px_rgba(0,0,0,0.7)] ring-1 ring-black/6 dark:ring-white/10'
+            : 'shadow-2xl ring-1 ring-black/6 dark:ring-white/10',
+        )}
+      >
+        {/* Color-Coded Editorial Header Band */}
+        <div className="relative overflow-hidden px-3.5 py-2.5 text-white">
+          <div
+            key={`wave-${tab}`}
+            aria-hidden="true"
+            className="clarity-bristle-wave pointer-events-none absolute inset-y-0 left-0 flex"
+            style={{ width: 'calc(100% + 56px)' }}
+          >
+            <div
+              className="h-full flex-1"
+              style={{ background: `linear-gradient(90deg, ${gradient.from}, ${gradient.to})` }}
+            />
+            <svg
+              viewBox="0 0 56 100"
+              preserveAspectRatio="none"
+              className="-ml-px h-full w-14 shrink-0"
+            >
+              <path
+                d="M0,0 L20,0 C42,14 14,30 38,48 C52,60 16,78 40,100 L0,100 Z"
+                fill={gradient.to}
+              />
+            </svg>
+          </div>
+
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            {/* Dynamic Logo + Section Title */}
+            <div className="flex min-w-0 items-center gap-2">
+              <ClarityLogoMark
+                section={tab}
+                className="h-6 w-6 rounded-lg shadow-xs ring-1 ring-white/25"
+              />
+              <div className="min-w-0">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={tab}
+                    initial={{ opacity: 0, y: 3 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -3 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className={cn(
+                      activeTheme.fontClass,
+                      'truncate leading-none text-white',
+                      tab === 'scratchbook'
+                        ? 'text-[19px] tracking-[0.06em]'
+                        : 'text-[15px] font-bold tracking-[-0.02em]',
+                    )}
+                  >
+                    {activeTheme.label}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </div>
+
+            {/* Right Controls: Clean Personal | Work Toggle + Theme Cycle + Optional Close */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {preferences.workProfileEnabled && (
+                <div className="inline-flex items-center rounded-lg bg-black/20 p-0.5 text-[10px] font-bold backdrop-blur-sm ring-1 ring-white/15">
+                  {(['personal', 'work'] as const).map((space) => (
+                    <button
+                      key={space}
+                      type="button"
+                      onClick={() => setActiveSpace(space)}
+                      className={cn(
+                        'rounded-md px-2 py-0.5 capitalize transition-all cursor-pointer',
+                        activeSpace === space
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-white/75 hover:text-white',
+                      )}
+                    >
+                      {space}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={cycleTheme}
+                title={themeTitle}
+                aria-label={themeTitle}
+                className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-white/12 text-white/90 transition-colors hover:bg-white/22 hover:text-white cursor-pointer"
+              >
+                <ThemeIcon className="h-3.5 w-3.5" />
+              </button>
+
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-white/12 text-white/90 transition-colors hover:bg-white/22 hover:text-white cursor-pointer"
+                  title="Close preview"
                 >
-                  {activeTheme.label}
-                </motion.div>
-              </AnimatePresence>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           </div>
-
-          {/* Right Controls: Swipable Profile Badge + Theme Cycle + Optional Close */}
-          <div className="flex shrink-0 items-center gap-1">
-            {preferences.workProfileEnabled && (
-              <button
-                type="button"
-                onClick={toggleSpace}
-                title={`Switch to ${activeSpace === 'personal' ? 'Work' : 'Personal'} (or two-finger swipe)`}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-[10.5px] font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/25 active:scale-95 cursor-pointer"
-              >
-                {activeSpace === 'work' && <ChevronLeft className="h-3 w-3 opacity-85" />}
-                <span className="capitalize">{activeSpace}</span>
-                <span className="mx-0.5 flex items-center gap-0.5">
-                  <span
-                    className={cn(
-                      'h-1 w-1 rounded-full transition-all',
-                      activeSpace === 'personal' ? 'bg-white scale-110' : 'bg-white/40',
-                    )}
-                  />
-                  <span
-                    className={cn(
-                      'h-1 w-1 rounded-full transition-all',
-                      activeSpace === 'work' ? 'bg-white scale-110' : 'bg-white/40',
-                    )}
-                  />
-                </span>
-                {activeSpace === 'personal' && <ChevronRight className="h-3 w-3 opacity-85" />}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={cycleTheme}
-              title={themeTitle}
-              aria-label={themeTitle}
-              className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-white/12 text-white/90 transition-colors hover:bg-white/22 hover:text-white cursor-pointer"
-            >
-              <ThemeIcon className="h-3.5 w-3.5" />
-            </button>
-
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-white/12 text-white/90 transition-colors hover:bg-white/22 hover:text-white cursor-pointer"
-                title="Close preview"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
         </div>
-      </div>
 
-      {/* Color-Coded 4-Tab Bar with Framer Motion layoutId Spring */}
-      <div className="grid grid-cols-4 gap-1 border-b border-border/70 bg-card/60 px-2 py-1.5 backdrop-blur-sm">
-        {tabs.map(({ id, label, Icon }) => {
-          const active = tab === id;
-          const sectionTheme = SECTION_THEMES[id];
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={cn(
-                'relative flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
-                active ? 'text-white' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {active && (
-                <motion.div
-                  layoutId="menubar-active-tab-pill"
-                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                  className={cn('absolute inset-0 rounded-xl', sectionTheme.solidPillClass)}
-                />
-              )}
-              <span className="relative z-10 flex items-center gap-1">
-                <Icon className="h-3.5 w-3.5" active={active} inverted={active} />
-                <span>{label}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Swipable Profile + Animated Section Content Body */}
-      <div className="relative flex-1 overflow-hidden">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={`${activeSpace}-${tab}`}
-            initial={{ opacity: 0, x: slideDir * 18 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -slideDir * 18 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="h-full w-full overflow-y-auto overscroll-contain p-3"
-          >
-            {tab === 'tasks' && (
-              <div className="space-y-2.5">
-                <form onSubmit={handleAddTask} className="flex gap-1.5">
-                  <input
-                    value={quickTask}
-                    onChange={(e) => setQuickTask(e.target.value)}
-                    placeholder={`Quick add to ${activeSpace}...`}
-                    className="h-8.5 flex-1 rounded-xl border border-border/80 bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/65 shadow-2xs focus:border-[#1e3a8a]/50 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/15 dark:focus:border-[#93b4f8]/50"
+        {/* Color-Coded 4-Tab Bar with Framer Motion layoutId Spring */}
+        <div className="grid grid-cols-4 gap-1 border-b border-border/70 bg-card/60 px-2 py-1.5 backdrop-blur-sm">
+          {tabs.map(({ id, label, Icon }) => {
+            const active = tab === id;
+            const sectionTheme = SECTION_THEMES[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={cn(
+                  'relative flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
+                  active ? 'text-white' : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {active && (
+                  <motion.div
+                    layoutId="menubar-active-tab-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className={cn('absolute inset-0 rounded-xl', sectionTheme.solidPillClass)}
                   />
-                  <button
-                    type="submit"
-                    disabled={!quickTask.trim()}
-                    className={cn(
-                      'inline-flex h-8.5 w-8.5 items-center justify-center rounded-xl transition-all disabled:opacity-35 active:scale-95 cursor-pointer',
-                      SECTION_THEMES.tasks.ctaClass,
-                    )}
-                    title="Add task"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </form>
-
-                {openTasks.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-9 text-center">
-                    <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#1e3a8a]/10 dark:bg-[#93b4f8]/15">
-                      <TasksIcon className="h-4.5 w-4.5" active />
-                    </div>
-                    <p className="text-xs font-medium text-foreground">All caught up</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      No open tasks in {activeSpace}.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <AnimatePresence initial={false}>
-                      {openTasks.slice(0, 14).map((task) => {
-                        const stage = stages.find((s) => s.id === task.stageId);
-                        const isOverdue = Boolean(task.dueDate && task.dueDate < today);
-                        return (
-                          <motion.div
-                            key={task.id}
-                            layout="position"
-                            initial={{ opacity: 0, y: -8, scale: 0.98 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{
-                              opacity: 0,
-                              x: 16,
-                              height: 0,
-                              paddingTop: 0,
-                              paddingBottom: 0,
-                              marginBottom: 0,
-                              overflow: 'hidden',
-                            }}
-                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                            className="group flex items-center gap-2.5 rounded-xl border border-transparent bg-card/75 px-2.5 py-2 shadow-2xs transition-colors hover:border-border/80 hover:bg-card"
-                          >
-                            <motion.button
-                              type="button"
-                              whileTap={{ scale: 0.82 }}
-                              onClick={() => handleToggleTaskComplete(task.id)}
-                              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
-                              title="Complete task"
-                            >
-                              <CheckCircle2 className="h-3 w-3" />
-                            </motion.button>
-                            <span className="flex-1 truncate text-xs font-medium text-foreground">
-                              {task.title}
-                            </span>
-                            {stage && (
-                              <span className="hidden shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground sm:inline-block">
-                                {stage.name}
-                              </span>
-                            )}
-                            {task.dueDate && (
-                              <span
-                                className={cn(
-                                  'shrink-0 text-[10px] font-medium tabular-nums',
-                                  isOverdue
-                                    ? 'text-red-600 dark:text-red-400'
-                                    : 'text-muted-foreground',
-                                )}
-                              >
-                                {formatShortDate(task.dueDate)}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTask(task.id)}
-                              title="Delete task"
-                              className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </motion.div>
-                        );
-                      })}
-                    </AnimatePresence>
-                  </div>
                 )}
+                <span className="relative z-10 flex items-center gap-1">
+                  <Icon className="h-3.5 w-3.5" active={active} inverted={active} />
+                  <span>{label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
-                {/* Minimalist Collapsible Completed Tasks in Menu Bar */}
-                {completedTasks.length > 0 && (
-                  <div className="pt-1.5">
+        {/* Animated Section Content Body */}
+        <div className="relative flex-1 overflow-hidden">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`${activeSpace}-${tab}`}
+              initial={{ opacity: 0, x: slideDir * 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -slideDir * 16 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="h-full w-full overflow-y-auto overscroll-contain p-3"
+            >
+              {tab === 'tasks' && (
+                <div className="space-y-2.5">
+                  <form onSubmit={handleAddTask} className="flex gap-1.5">
+                    <input
+                      value={quickTask}
+                      onChange={(e) => setQuickTask(e.target.value)}
+                      placeholder={`Quick add to ${activeSpace}...`}
+                      className="h-8.5 flex-1 rounded-xl border border-border/80 bg-card px-3 text-xs text-foreground placeholder:text-muted-foreground/65 shadow-2xs focus:border-[#1e3a8a]/50 focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/15 dark:focus:border-[#93b4f8]/50"
+                    />
                     <button
-                      type="button"
-                      onClick={() => setShowCompletedTasks((s) => !s)}
-                      className="inline-flex items-center gap-1 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                      type="submit"
+                      disabled={!quickTask.trim()}
+                      className={cn(
+                        'inline-flex h-8.5 w-8.5 items-center justify-center rounded-xl transition-all disabled:opacity-35 active:scale-95 cursor-pointer',
+                        SECTION_THEMES.tasks.ctaClass,
+                      )}
+                      title="Add task"
                     >
-                      {showCompletedTasks ? (
-                        <ChevronDown className="h-3 w-3" />
-                      ) : (
-                        <ChevronRight className="h-3 w-3" />
-                      )}
-                      <span>Completed · {completedTasks.length}</span>
+                      <Plus className="h-4 w-4" />
                     </button>
+                  </form>
 
-                    <AnimatePresence initial={false}>
-                      {showCompletedTasks && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                          className="mt-1.5 space-y-1 overflow-hidden"
-                        >
-                          <AnimatePresence initial={false}>
-                            {completedTasks.slice(0, 10).map((task) => (
-                              <motion.div
-                                key={task.id}
-                                layout="position"
-                                initial={{ opacity: 0, y: -4 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{
-                                  opacity: 0,
-                                  x: -14,
-                                  height: 0,
-                                  paddingTop: 0,
-                                  paddingBottom: 0,
-                                  overflow: 'hidden',
-                                }}
-                                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                                className="group flex items-center gap-2.5 rounded-xl bg-card/45 px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-card/80"
-                              >
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.82 }}
-                                  onClick={() => handleToggleTaskComplete(task.id)}
-                                  title="Undo completion"
-                                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
-                                >
-                                  <CheckCircle2 className="h-3 w-3" />
-                                </motion.button>
-                                <span className="flex-1 truncate text-xs line-through">
-                                  {task.title}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteTask(task.id)}
-                                  title="Delete task"
-                                  className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </button>
-                              </motion.div>
-                            ))}
-                          </AnimatePresence>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === 'scratchbook' && <CompactScratchbook />}
-
-            {tab === 'events' && (
-              <div className="space-y-2">
-                {upcoming.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-9 text-center">
-                    <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#854d0e]/12 dark:bg-[#e6c27a]/15">
-                      <EventsIcon className="h-4.5 w-4.5" active />
+                  {openTasks.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-9 text-center">
+                      <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#1e3a8a]/10 dark:bg-[#93b4f8]/15">
+                        <TasksIcon className="h-4.5 w-4.5" active />
+                      </div>
+                      <p className="text-xs font-medium text-foreground">All caught up</p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        No open tasks in {activeSpace}.
+                      </p>
                     </div>
-                    <p className="text-xs font-medium text-foreground">No upcoming events</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Your {activeSpace} calendar is clear.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <AnimatePresence initial={false}>
-                      {upcoming.slice(0, 12).map(({ event, nextDate, countdownLabel }) => (
-                        <motion.div
-                          key={event.id}
-                          layout="position"
-                          initial={{ opacity: 0, y: -6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{
-                            opacity: 0,
-                            x: 14,
-                            height: 0,
-                            paddingTop: 0,
-                            paddingBottom: 0,
-                            overflow: 'hidden',
-                          }}
-                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                          className="flex items-center justify-between gap-2.5 rounded-xl border border-border/75 bg-card/85 px-3 py-2.5 shadow-2xs transition-colors hover:bg-card"
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-2">
-                            {event.recurrence === 'none' && (
+                  ) : (
+                    <div className="space-y-1">
+                      <AnimatePresence initial={false}>
+                        {openTasks.slice(0, 14).map((task) => {
+                          const stage = stages.find((s) => s.id === task.stageId);
+                          const isOverdue = Boolean(task.dueDate && task.dueDate < today);
+                          return (
+                            <motion.div
+                              key={task.id}
+                              layout="position"
+                              initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              exit={{
+                                opacity: 0,
+                                x: 16,
+                                height: 0,
+                                paddingTop: 0,
+                                paddingBottom: 0,
+                                marginBottom: 0,
+                                overflow: 'hidden',
+                              }}
+                              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                              className="group flex items-center gap-2.5 rounded-xl border border-transparent bg-card/75 px-2.5 py-2 shadow-2xs transition-colors hover:border-border/80 hover:bg-card"
+                            >
                               <motion.button
                                 type="button"
                                 whileTap={{ scale: 0.82 }}
-                                onClick={() => handleToggleEventComplete(event.id)}
-                                title="Mark event completed"
-                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#854d0e] hover:text-[#854d0e] dark:hover:border-[#e6c27a] dark:hover:text-[#e6c27a] cursor-pointer"
+                                onClick={() => handleToggleTaskComplete(task.id)}
+                                className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#1e3a8a] hover:text-[#1e3a8a] dark:hover:border-[#93b4f8] dark:hover:text-[#93b4f8] cursor-pointer"
+                                title="Complete task"
                               >
                                 <CheckCircle2 className="h-3 w-3" />
                               </motion.button>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-xs font-semibold text-foreground">
-                                {event.title}
-                              </p>
-                              <p className="mt-0.5 text-[10.5px] text-muted-foreground tabular-nums">
-                                {formatShortDate(nextDate)}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="shrink-0 rounded-full bg-[#854d0e]/12 px-2 py-0.5 text-[10px] font-semibold text-[#854d0e] dark:bg-[#e6c27a]/15 dark:text-[#fde68a]">
-                            {countdownLabel}
-                          </span>
-                        </motion.div>
-                      ))}
-                    </AnimatePresence>
-                  </div>
-                )}
+                              <span className="flex-1 truncate text-xs font-medium text-foreground">
+                                {task.title}
+                              </span>
+                              {stage && (
+                                <span className="hidden shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground sm:inline-block">
+                                  {stage.name}
+                                </span>
+                              )}
+                              {task.dueDate && (
+                                <span
+                                  className={cn(
+                                    'shrink-0 text-[10px] font-medium tabular-nums',
+                                    isOverdue
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : 'text-muted-foreground',
+                                  )}
+                                >
+                                  {formatShortDate(task.dueDate)}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTask(task.id)}
+                                title="Delete task"
+                                className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </motion.div>
+                          );
+                        })}
+                      </AnimatePresence>
+                    </div>
+                  )}
 
-                {past.length > 0 && (
-                  <div className="pt-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowPastEvents((s) => !s)}
-                      className="inline-flex items-center gap-1 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
-                    >
-                      {showPastEvents ? (
-                        <ChevronDown className="h-3 w-3" />
-                      ) : (
-                        <ChevronRight className="h-3 w-3" />
-                      )}
-                      <span>Completed &amp; Past · {past.length}</span>
-                    </button>
+                  {completedTasks.length > 0 && (
+                    <div className="pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowCompletedTasks((s) => !s)}
+                        className="inline-flex items-center gap-1 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                      >
+                        {showCompletedTasks ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3" />
+                        )}
+                        <span>Completed · {completedTasks.length}</span>
+                      </button>
 
-                    <AnimatePresence initial={false}>
-                      {showPastEvents && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                          className="mt-1.5 space-y-1 overflow-hidden"
-                        >
-                          {past.slice(0, 10).map(({ event, nextDate, countdownLabel }) => (
-                            <div
-                              key={event.id}
-                              className="flex items-center justify-between gap-2 rounded-xl bg-card/45 px-2.5 py-2 text-muted-foreground"
-                            >
-                              <div className="flex min-w-0 flex-1 items-center gap-2">
-                                {event.recurrence === 'none' && event.completed && (
-                                  <button
+                      <AnimatePresence initial={false}>
+                        {showCompletedTasks && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                            className="mt-1.5 space-y-1 overflow-hidden"
+                          >
+                            <AnimatePresence initial={false}>
+                              {completedTasks.slice(0, 10).map((task) => (
+                                <motion.div
+                                  key={task.id}
+                                  layout="position"
+                                  initial={{ opacity: 0, y: -4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{
+                                    opacity: 0,
+                                    x: -14,
+                                    height: 0,
+                                    paddingTop: 0,
+                                    paddingBottom: 0,
+                                    overflow: 'hidden',
+                                  }}
+                                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                                  className="group flex items-center gap-2.5 rounded-xl bg-card/45 px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-card/80"
+                                >
+                                  <motion.button
                                     type="button"
-                                    onClick={() => handleToggleEventComplete(event.id)}
+                                    whileTap={{ scale: 0.82 }}
+                                    onClick={() => handleToggleTaskComplete(task.id)}
                                     title="Undo completion"
                                     className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
                                   >
                                     <CheckCircle2 className="h-3 w-3" />
+                                  </motion.button>
+                                  <span className="flex-1 truncate text-xs line-through">
+                                    {task.title}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTask(task.id)}
+                                    title="Delete task"
+                                    className="rounded-md p-0.5 text-muted-foreground/0 transition-colors hover:bg-destructive/10 hover:text-destructive group-hover:text-muted-foreground/70 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
                                   </button>
-                                )}
-                                <span
-                                  className={cn(
-                                    'truncate text-xs',
-                                    event.completed && 'line-through',
-                                  )}
+                                </motion.div>
+                              ))}
+                            </AnimatePresence>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === 'scratchbook' && <CompactScratchbook />}
+
+              {tab === 'events' && (
+                <div className="space-y-2">
+                  {upcoming.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-9 text-center">
+                      <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#854d0e]/12 dark:bg-[#e6c27a]/15">
+                        <EventsIcon className="h-4.5 w-4.5" active />
+                      </div>
+                      <p className="text-xs font-medium text-foreground">No upcoming events</p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        Your {activeSpace} calendar is clear.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <AnimatePresence initial={false}>
+                        {upcoming.slice(0, 12).map(({ event, nextDate, countdownLabel }) => (
+                          <motion.div
+                            key={event.id}
+                            layout="position"
+                            initial={{ opacity: 0, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{
+                              opacity: 0,
+                              x: 14,
+                              height: 0,
+                              paddingTop: 0,
+                              paddingBottom: 0,
+                              overflow: 'hidden',
+                            }}
+                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                            className="flex items-center justify-between gap-2.5 rounded-xl border border-border/75 bg-card/85 px-3 py-2.5 shadow-2xs transition-colors hover:bg-card"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              {event.recurrence === 'none' && (
+                                <motion.button
+                                  type="button"
+                                  whileTap={{ scale: 0.82 }}
+                                  onClick={() => handleToggleEventComplete(event.id)}
+                                  title="Mark event completed"
+                                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-muted-foreground/45 text-transparent transition-colors hover:border-[#854d0e] hover:text-[#854d0e] dark:hover:border-[#e6c27a] dark:hover:text-[#e6c27a] cursor-pointer"
                                 >
+                                  <CheckCircle2 className="h-3 w-3" />
+                                </motion.button>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold text-foreground">
                                   {event.title}
+                                </p>
+                                <p className="mt-0.5 text-[10.5px] text-muted-foreground tabular-nums">
+                                  {formatShortDate(nextDate)}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-[#854d0e]/12 px-2 py-0.5 text-[10px] font-semibold text-[#854d0e] dark:bg-[#e6c27a]/15 dark:text-[#fde68a]">
+                              {countdownLabel}
+                            </span>
+                          </motion.div>
+                        ))}
+                      </AnimatePresence>
+                    </div>
+                  )}
+
+                  {past.length > 0 && (
+                    <div className="pt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowPastEvents((s) => !s)}
+                        className="inline-flex items-center gap-1 px-1 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
+                      >
+                        {showPastEvents ? (
+                          <ChevronDown className="h-3 w-3" />
+                        ) : (
+                          <ChevronRight className="h-3 w-3" />
+                        )}
+                        <span>Completed &amp; Past · {past.length}</span>
+                      </button>
+
+                      <AnimatePresence initial={false}>
+                        {showPastEvents && (
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                            className="mt-1.5 space-y-1 overflow-hidden"
+                          >
+                            {past.slice(0, 10).map(({ event, nextDate, countdownLabel }) => (
+                              <div
+                                key={event.id}
+                                className="flex items-center justify-between gap-2 rounded-xl bg-card/45 px-2.5 py-2 text-muted-foreground"
+                              >
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  {event.recurrence === 'none' && event.completed && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleEventComplete(event.id)}
+                                      title="Undo completion"
+                                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#14532d] bg-[#14532d] text-white dark:border-[#22c55e] dark:bg-[#22c55e] cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                  <span
+                                    className={cn(
+                                      'truncate text-xs',
+                                      event.completed && 'line-through',
+                                    )}
+                                  >
+                                    {event.title}
+                                  </span>
+                                </div>
+                                <span className="shrink-0 text-[10px] tabular-nums">
+                                  {event.completed ? countdownLabel : formatShortDate(nextDate)}
                                 </span>
                               </div>
-                              <span className="shrink-0 text-[10px] tabular-nums">
-                                {event.completed ? countdownLabel : formatShortDate(nextDate)}
-                              </span>
-                            </div>
-                          ))}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                )}
-              </div>
-            )}
+                            ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  )}
+                </div>
+              )}
 
-            {tab === 'time' && <TimeConversionPad compact autoFocus={standalone} />}
-          </motion.div>
-        </AnimatePresence>
-      </div>
-
-      {/* Subtle Profile Status & Swipe Hint Footer */}
-      {preferences.workProfileEnabled && (
-        <div className="flex items-center justify-between border-t border-border/60 bg-card/50 px-3.5 py-1.5 text-[10px] text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <span
-              className="h-1.5 w-1.5 rounded-full transition-colors"
-              style={{ backgroundColor: activeTheme.accentHex }}
-            />
-            <span className="font-semibold capitalize text-foreground/85">
-              {activeSpace} space
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={toggleSpace}
-            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
-          >
-            {activeSpace === 'personal' ? (
-              <>
-                <span>Swipe ⇄ Work</span>
-                <ChevronRight className="h-3 w-3" />
-              </>
-            ) : (
-              <>
-                <ChevronLeft className="h-3 w-3" />
-                <span>Swipe ⇄ Personal</span>
-              </>
-            )}
-          </button>
+              {tab === 'time' && <TimeConversionPad compact autoFocus={standalone} />}
+            </motion.div>
+          </AnimatePresence>
         </div>
-      )}
+      </div>
     </motion.div>
   );
 }

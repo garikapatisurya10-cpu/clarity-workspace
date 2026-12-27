@@ -65,6 +65,7 @@ npm run build    # TypeScript check (tsc -b) + Vite production & PWA bundle (dis
 4. **Always scope SVG `<defs>` IDs with `useId()`:** Both desktop sidebar and mobile top bar mount simultaneously (one hidden via CSS); hardcoded SVG gradient IDs break on mobile Safari/Chrome.
 5. **Keep Scratchbook XSS-safe:** Always pass rich-text HTML through `sanitizeNoteHtml()` (`src/lib/sanitizeHtml.ts`) before rendering or saving.
 6. **Maintain Mobile Viewport Zero-Overflow:** Verify every new feature at `384×824` (Samsung S23 Ultra) and `440×956` (iPhone 17 Pro Max) with `document.documentElement.scrollWidth <= window.innerWidth`.
+7. **Lightweight & Minimal RAM Performance Rule (Mandatory):** Clarity is a lightweight companion app that must consume minimal RAM, CPU, and battery. **Before implementing any requested enhancement, proactively call out any potential laptop performance, RAM, CPU, battery, or background-process risks** to the user so they can decide whether the tradeoff is worth it. Never introduce heavy background services, large in-memory models, or polling loops without explicit sign-off.
 
 ---
 
