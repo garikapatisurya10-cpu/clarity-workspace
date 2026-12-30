@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useWorkspace } from '@/data/DataProvider';
-import { createId, todayISO } from '@/lib/utils';
+import { createId, focusInputAtEnd, todayISO } from '@/lib/utils';
 import { getRandomCoverId } from '@/lib/coverArt';
 import { CoverArtPicker } from '@/components/shared/CoverArt';
 import type { Milestone } from '@/types/models';
@@ -46,6 +46,7 @@ export function MilestoneDialog({
   const [targetDate, setTargetDate] = useState(todayISO());
   const [eventId, setEventId] = useState('');
   const [coverId, setCoverId] = useState<string>(() => getRandomCoverId());
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (milestone) {
@@ -93,7 +94,12 @@ export function MilestoneDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          window.requestAnimationFrame(() => focusInputAtEnd(titleInputRef.current));
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{milestone ? 'Edit Milestone' : 'New Milestone'}</DialogTitle>
           <DialogDescription>
@@ -105,10 +111,10 @@ export function MilestoneDialog({
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">Vision / Goal</label>
             <Input
+              ref={titleInputRef}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Run a half-marathon, Launch side project"
-              autoFocus
             />
           </div>
 

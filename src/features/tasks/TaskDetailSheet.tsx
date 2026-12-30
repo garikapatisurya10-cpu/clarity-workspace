@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlignLeft,
   Calendar,
@@ -27,7 +27,7 @@ import {
 import { DatePicker } from '@/components/ui/date-picker';
 import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { useWorkspace } from '@/data/DataProvider';
-import { createId, cn } from '@/lib/utils';
+import { createId, cn, focusInputAtEnd } from '@/lib/utils';
 import type { Task } from '@/types/models';
 import { getStageDotClass } from './stageColors';
 
@@ -47,6 +47,7 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
   const [milestoneId, setMilestoneId] = useState('');
   const [eventId, setEventId] = useState('');
   const [newSubtask, setNewSubtask] = useState('');
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!task) return;
@@ -144,8 +145,8 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
       <SheetContent
         className="flex flex-col p-0"
         onOpenAutoFocus={(e) => {
-          // Prevent auto-selecting all title text awkwardly on open
           e.preventDefault();
+          window.requestAnimationFrame(() => focusInputAtEnd(titleInputRef.current));
         }}
       >
         <SheetTitle className="sr-only">Task Details</SheetTitle>
@@ -175,6 +176,7 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
           </div>
 
           <input
+            ref={titleInputRef}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={() => {

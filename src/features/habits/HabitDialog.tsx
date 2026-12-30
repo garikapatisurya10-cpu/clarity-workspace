@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useWorkspace } from '@/data/DataProvider';
-import { cn, createId } from '@/lib/utils';
+import { cn, createId, focusInputAtEnd } from '@/lib/utils';
 import { getRandomCoverId } from '@/lib/coverArt';
 import { CoverArtPicker } from '@/components/shared/CoverArt';
 import type { Habit, HabitFrequencyUnit, HabitPolarity } from '@/types/models';
@@ -50,6 +50,7 @@ export function HabitDialog({
   const [milestoneId, setMilestoneId] = useState('');
   const [eventId, setEventId] = useState('');
   const [coverId, setCoverId] = useState<string>(() => getRandomCoverId());
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (habit) {
@@ -104,7 +105,12 @@ export function HabitDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          window.requestAnimationFrame(() => focusInputAtEnd(titleInputRef.current));
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{habit ? 'Edit Habit' : 'New Habit'}</DialogTitle>
           <DialogDescription>
@@ -149,10 +155,10 @@ export function HabitDialog({
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">Name</label>
             <Input
+              ref={titleInputRef}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={polarity === 'good' ? 'e.g. Read 20 minutes' : 'e.g. Late-night scrolling'}
-              autoFocus
             />
           </div>
 

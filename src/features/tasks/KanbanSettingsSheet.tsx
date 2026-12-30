@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, CheckCircle2, Plus, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Sheet,
@@ -41,6 +41,47 @@ export function KanbanSettingsSheet({ open, onOpenChange }: KanbanSettingsSheetP
     setNewStageName('');
     setNewStageColor(getNextDistinctStageColor([...stages.map((s) => s.color), newStageColor]));
     toast.success(`Stage "${trimmed}" added`);
+  };
+
+  const handleAddDelegateStage = async () => {
+    const color = getNextDistinctStageColor(stages.map((s) => s.color));
+    await saveStage({
+      id: createId(),
+      name: 'Delegate',
+      color,
+      order: stages.length,
+      isCompleted: false,
+      subBuckets: [
+        { id: createId(), name: 'Person 1' },
+        { id: createId(), name: 'Person 2' },
+        { id: createId(), name: 'Person 3' },
+      ],
+    });
+    toast.success('Added Delegate stage with 3 sub-lanes');
+  };
+
+  const handleToggleSubBuckets = async (id: string, enabled: boolean) => {
+    const stage = stages.find((s) => s.id === id);
+    if (!stage) return;
+    const subBuckets = enabled
+      ? stage.subBuckets && stage.subBuckets.length > 0
+        ? stage.subBuckets
+        : [
+            { id: createId(), name: 'Person 1' },
+            { id: createId(), name: 'Person 2' },
+            { id: createId(), name: 'Person 3' },
+          ]
+      : undefined;
+    await saveStage({ ...stage, subBuckets });
+  };
+
+  const handleRenameSubBucket = async (stageId: string, bucketId: string, name: string) => {
+    const stage = stages.find((s) => s.id === stageId);
+    if (!stage || !stage.subBuckets || !name.trim()) return;
+    const nextBuckets = stage.subBuckets.map((b) =>
+      b.id === bucketId ? { ...b, name: name.trim() } : b,
+    );
+    await saveStage({ ...stage, subBuckets: nextBuckets });
   };
 
   const handleRename = async (id: string, name: string) => {
@@ -116,23 +157,35 @@ export function KanbanSettingsSheet({ open, onOpenChange }: KanbanSettingsSheetP
                 Add
               </Button>
             </div>
-            <div className="flex items-center gap-1.5 pt-0.5">
-              {STAGE_COLORS.map((c) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  onClick={() => setNewStageColor(c.key)}
-                  className={cn(
-                    'flex h-5 w-5 items-center justify-center rounded-full border transition-transform cursor-pointer',
-                    newStageColor === c.key
-                      ? 'scale-110 border-foreground'
-                      : 'border-transparent hover:scale-105',
-                  )}
-                  title={c.label}
-                >
-                  <span className={cn('h-3 w-3 rounded-full', c.dotClass)} />
-                </button>
-              ))}
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center gap-1.5">
+                {STAGE_COLORS.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setNewStageColor(c.key)}
+                    className={cn(
+                      'flex h-5 w-5 items-center justify-center rounded-full border transition-transform cursor-pointer',
+                      newStageColor === c.key
+                        ? 'scale-110 border-foreground'
+                        : 'border-transparent hover:scale-105',
+                    )}
+                    title={c.label}
+                  >
+                    <span className={cn('h-3 w-3 rounded-full', c.dotClass)} />
+                  </button>
+                ))}
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleAddDelegateStage()}
+                className="h-7 rounded-lg px-2.5 text-[11px] font-semibold"
+              >
+                <Users className="h-3 w-3" />
+                + Delegate (3 lanes)
+              </Button>
             </div>
           </form>
 
@@ -213,6 +266,36 @@ export function KanbanSettingsSheet({ open, onOpenChange }: KanbanSettingsSheetP
                         onCheckedChange={(checked) => handleCompletedToggle(stage.id, checked)}
                       />
                     </label>
+                  </div>
+
+                  {/* Optional 3-Sub-Lane Split (e.g. Delegate to 3 people inside one column) */}
+                  <div className="space-y-2 border-t border-border/50 pt-2">
+                    <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground cursor-pointer">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3 w-3" />
+                        Split into 3 sub-lanes (Delegate)
+                      </span>
+                      <Switch
+                        checked={Boolean(stage.subBuckets && stage.subBuckets.length > 0)}
+                        onCheckedChange={(checked) => void handleToggleSubBuckets(stage.id, checked)}
+                      />
+                    </label>
+                    {stage.subBuckets && stage.subBuckets.length > 0 && (
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        {stage.subBuckets.map((b, bIdx) => (
+                          <Input
+                            key={b.id}
+                            defaultValue={b.name}
+                            onBlur={(e) => void handleRenameSubBucket(stage.id, b.id, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                            }}
+                            placeholder={`Lane ${bIdx + 1}`}
+                            className="h-7 rounded-lg px-2 text-[11px]"
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

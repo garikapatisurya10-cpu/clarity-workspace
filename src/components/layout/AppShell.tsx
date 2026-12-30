@@ -476,7 +476,12 @@ export function AppShell({
       </header>
 
       {/* Main Content Area — Instant Mount + Smooth Opacity Settle (Zero Layout Jump) */}
-      <main className="relative flex-1 overflow-y-auto overflow-x-hidden">
+      <main
+        className={cn(
+          'relative flex-1 overflow-y-auto',
+          activeSection === 'tasks' ? 'overflow-x-auto clarity-kanban-scroll' : 'overflow-x-hidden',
+        )}
+      >
         <motion.div
           key={activeSection}
           initial={{ opacity: 0 }}

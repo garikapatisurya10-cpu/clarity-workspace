@@ -27,7 +27,12 @@ export function TasksPage() {
 
   const selectedTask = selectedTaskId ? tasks.find((t) => t.id === selectedTaskId) ?? null : null;
 
-  const createTask = async (title: string, stageId?: string, milestoneId?: string | null) => {
+  const createTask = async (
+    title: string,
+    stageId?: string,
+    milestoneId?: string | null,
+    subBucketId?: string | null,
+  ) => {
     const trimmed = title.trim();
     if (!trimmed) return;
     const defaultStageId = stageId ?? stages[0]?.id ?? 'stage-todo';
@@ -40,6 +45,7 @@ export function TasksPage() {
       subtasks: [],
       dueDate: null,
       stageId: defaultStageId,
+      subBucketId: subBucketId ?? null,
       order: tasks.length,
       milestoneId: milestoneId ?? null,
       eventId: linkedMs?.eventId ?? null,
@@ -59,13 +65,22 @@ export function TasksPage() {
     setQuickTitle('');
   };
 
-  const handleQuickAddInStage = async (stageId: string, milestoneId?: string | null) => {
-    const created = await createTask('Untitled task', stageId, milestoneId);
+  const handleQuickAddInStage = async (
+    stageId: string,
+    milestoneId?: string | null,
+    subBucketId?: string | null,
+  ) => {
+    const created = await createTask('Untitled task', stageId, milestoneId, subBucketId);
     if (created) setSelectedTaskId(created.id);
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-5 py-6 md:px-8 md:py-8">
+    <div
+      className={cn(
+        'mx-auto flex w-full flex-col gap-5 px-5 py-6 md:px-7 md:py-7',
+        view === 'kanban' ? 'max-w-none' : 'max-w-5xl',
+      )}
+    >
       {/* Option B + Organic Bristle Wave Header Band */}
       <SectionHeaderBand
         colorFrom="#1e3a8a"

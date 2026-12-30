@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/select';
 import { DatePicker } from '@/components/ui/date-picker';
 import { useWorkspace } from '@/data/DataProvider';
-import { createId, todayISO } from '@/lib/utils';
+import { createId, focusInputAtEnd, todayISO } from '@/lib/utils';
 import { getRandomCoverId } from '@/lib/coverArt';
 import { CoverArtPicker } from '@/components/shared/CoverArt';
 import type { CalendarEvent, EventRecurrence } from '@/types/models';
@@ -40,6 +40,7 @@ export function EventDialog({ open, event, onOpenChange }: EventDialogProps) {
   const [recurrence, setRecurrence] = useState<EventRecurrence>('none');
   const [notes, setNotes] = useState('');
   const [coverId, setCoverId] = useState<string>(() => getRandomCoverId());
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (event) {
@@ -92,7 +93,12 @@ export function EventDialog({ open, event, onOpenChange }: EventDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          window.requestAnimationFrame(() => focusInputAtEnd(titleInputRef.current));
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{event ? 'Edit Event' : 'New Event'}</DialogTitle>
           <DialogDescription>Dates, birthdays, renewals, or moments to remember.</DialogDescription>
@@ -102,10 +108,10 @@ export function EventDialog({ open, event, onOpenChange }: EventDialogProps) {
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-muted-foreground">Event</label>
             <Input
+              ref={titleInputRef}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Mom's birthday, Passport renewal"
-              autoFocus
             />
           </div>
 

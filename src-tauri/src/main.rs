@@ -641,6 +641,82 @@ fn ask_local_llm(endpoint: String, model: String, prompt: String) -> Result<Stri
 }
 
 #[cfg(target_os = "macos")]
+fn upscale_small_image_for_ocr(
+    data: &objc2_foundation::NSData,
+) -> Option<objc2::rc::Retained<objc2_foundation::NSData>> {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+
+    unsafe {
+        let img_cls = AnyClass::get(c"NSImage")?;
+        let img_alloc: *mut AnyObject = msg_send![img_cls, alloc];
+        let img_ptr: *mut AnyObject = msg_send![img_alloc, initWithData: data];
+        let img = Retained::from_raw(img_ptr)?;
+        let size: NSSize = msg_send![&*img, size];
+        if size.width <= 0.0 || size.height <= 0.0 {
+            return None;
+        }
+        // Only upscale small screenshots/snippets (< 900px wide or < 260px tall)
+        if size.width >= 900.0 && size.height >= 260.0 {
+            return None;
+        }
+
+        let scale = if size.height < 100.0 { 3.0_f64 } else { 2.0_f64 };
+        let new_w = (size.width * scale).round().max(1.0);
+        let new_h = (size.height * scale).round().max(1.0);
+        let new_size = NSSize::new(new_w, new_h);
+
+        let rep_cls = AnyClass::get(c"NSBitmapImageRep")?;
+        let rep_alloc: *mut AnyObject = msg_send![rep_cls, alloc];
+        let cs_name = NSString::from_str("NSCalibratedRGBColorSpace");
+        let rep_ptr: *mut AnyObject = msg_send![
+            rep_alloc,
+            initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(),
+            pixelsWide: new_w as isize,
+            pixelsHigh: new_h as isize,
+            bitsPerSample: 8_isize,
+            samplesPerPixel: 4_isize,
+            hasAlpha: objc2::runtime::Bool::YES,
+            isPlanar: objc2::runtime::Bool::NO,
+            colorSpaceName: &*cs_name,
+            bytesPerRow: 0_isize,
+            bitsPerPixel: 0_isize
+        ];
+        let rep = Retained::from_raw(rep_ptr)?;
+
+        let ctx_cls = AnyClass::get(c"NSGraphicsContext")?;
+        let _: () = msg_send![ctx_cls, saveGraphicsState];
+        let ctx: Option<Retained<AnyObject>> =
+            msg_send![ctx_cls, graphicsContextWithBitmapImageRep: &*rep];
+        if let Some(ctx_obj) = ctx {
+            let _: () = msg_send![ctx_cls, setCurrentContext: &*ctx_obj];
+            // NSImageInterpolationHigh = 3
+            let _: () = msg_send![&*ctx_obj, setImageInterpolation: 3_usize];
+            let dst = NSRect::new(NSPoint::new(0.0, 0.0), new_size);
+            let src = NSRect::new(NSPoint::new(0.0, 0.0), size);
+            // NSCompositingOperationCopy = 1
+            let _: () = msg_send![
+                &*img,
+                drawInRect: dst,
+                fromRect: src,
+                operation: 1_usize,
+                fraction: 1.0_f64
+            ];
+            let _: () = msg_send![&*ctx_obj, flushGraphics];
+        }
+        let _: () = msg_send![ctx_cls, restoreGraphicsState];
+
+        let empty_props: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::new();
+        // NSBitmapImageFileTypePNG = 4
+        let png_data: Option<Retained<objc2_foundation::NSData>> =
+            msg_send![&*rep, representationUsingType: 4_usize, properties: &*empty_props];
+        png_data
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn vision_ocr_pass(
     handler: &objc2::runtime::AnyObject,
     req_cls: &objc2::runtime::AnyClass,
@@ -657,12 +733,14 @@ fn vision_ocr_pass(
         let req = Retained::from_raw(req_ptr)
             .ok_or_else(|| "Could not create OCR request.".to_string())?;
 
-        // VNRequestTextRecognitionLevelAccurate = 0 (Apple Neural Engine Revision 3 —
-        // accurately reads slashed monospace zeros like `v0.2.14`, small UI text, & codes).
+        // VNRecognizeTextRequestRevision3 = 3 (latest Neural Engine OCR model on macOS 13+)
+        let _: () = msg_send![&*req, setRevision: 3_usize];
+        // VNRequestTextRecognitionLevelAccurate = 0
         let _: () = msg_send![&*req, setRecognitionLevel: recognition_level];
-        // Disable language-model autocorrection so codes/version numbers stay exact & fast
+        // Detect even small UI text cleanly
+        let _: () = msg_send![&*req, setMinimumTextHeight: 0.0_f32];
+        // Disable dictionary autocorrection so alphanumeric codes/version numbers stay exact
         let _: () = msg_send![&*req, setUsesLanguageCorrection: Bool::NO];
-        // Restrict to en-US to skip slow multi-script language detection
         let en_us = NSString::from_str("en-US");
         let langs = NSArray::from_slice(&[&*en_us]);
         let _: () = msg_send![&*req, setRecognitionLanguages: &*langs];
@@ -706,6 +784,9 @@ fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> 
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2_foundation::{NSDictionary, NSString};
 
+    let upscaled = upscale_small_image_for_ocr(data);
+    let ocr_data: &objc2_foundation::NSData = upscaled.as_deref().unwrap_or(data);
+
     unsafe {
         let handler_cls = AnyClass::get(c"VNImageRequestHandler")
             .ok_or_else(|| "Vision framework unavailable on this macOS version.".to_string())?;
@@ -715,11 +796,10 @@ fn vision_ocr_nsdata(data: &objc2_foundation::NSData) -> Result<String, String> 
         let empty_opts: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::new();
         let handler_alloc: *mut AnyObject = msg_send![handler_cls, alloc];
         let handler_ptr: *mut AnyObject =
-            msg_send![handler_alloc, initWithData: data, options: &*empty_opts];
+            msg_send![handler_alloc, initWithData: ocr_data, options: &*empty_opts];
         let handler = Retained::from_raw(handler_ptr)
             .ok_or_else(|| "Could not decode image data for OCR.".to_string())?;
 
-        // Accurate Neural Engine pass (en-US, no language correction) — fast & reliable on slashed zeros/codes
         let lines = vision_ocr_pass(&handler, req_cls, 0_isize)?;
 
         let joined = lines.join("\n").trim().to_string();

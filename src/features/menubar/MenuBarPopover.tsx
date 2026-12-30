@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
+import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
@@ -26,6 +27,7 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
 import {
+  focusEditorOnNewLine,
   handleAntinoteBeforeInput,
   handleAntinoteEditorClick,
   handleAntinotePaste,
@@ -77,20 +79,6 @@ function getTauri(): TauriGlobal | null {
   return w.__TAURI__ ?? null;
 }
 
-function loadSavedTab(): MenuTab {
-  try {
-    const raw = localStorage.getItem(TAB_STORAGE_KEY);
-    if (raw === 'events') return 'calendar';
-    if (raw === 'time') return 'scratchbook';
-    if (raw === 'tasks' || raw === 'scratchbook' || raw === 'calendar') {
-      return raw;
-    }
-  } catch {
-    // ignore
-  }
-  return 'tasks';
-}
-
 function deriveNoteTitle(html: string): string {
   const plain = html
     .replace(/<br\s*\/?>/gi, '\n')
@@ -114,7 +102,7 @@ interface MenuBarPopoverProps {
  * - Two-finger horizontal swipe flips smoothly between notes (swipe past last creates a new note)
  * - Minimal pagination dots + < > buttons at bottom, zero dropdown clutter
  */
-function CompactScratchbook() {
+function CompactScratchbook({ focusPulse = 0 }: { focusPulse?: number }) {
   const { scratchNotes, saveScratchNote, deleteScratchNote } = useWorkspace();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [slideDir, setSlideDir] = useState(1);
@@ -188,6 +176,14 @@ function CompactScratchbook() {
       setSelectedId(activeNote.id);
     }
   }, [activeNote?.id]);
+
+  // Whenever Menu Bar opens or Notes is activated, place cursor on a fresh ready-to-paste line
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      focusEditorOnNewLine(editorRef.current);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [focusPulse]);
 
   const flushPendingSave = useCallback(async () => {
     if (saveTimerRef.current) {
@@ -762,14 +758,16 @@ function CompactScratchbook() {
 export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverProps) {
   const { tasks, stages, events, milestones, saveTask, deleteTask } = useWorkspace();
   const { preferences, activeSpace, requestSpaceSwitch } = usePreferences();
-  const { theme, cycleTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
 
-  const [tab, setTabState] = useState<MenuTab>(() => loadSavedTab());
+  // Always open Menu Bar widget directly on Notes ready for immediate capture/paste
+  const [tab, setTabState] = useState<MenuTab>('scratchbook');
   const [slideDir, setSlideDir] = useState(1);
   const [quickTask, setQuickTask] = useState('');
   const [openPulse, setOpenPulse] = useState(0);
   const [arrowX, setArrowX] = useState<number | null>(null);
   const [showCompletedTasks, setShowCompletedTasks] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
 
@@ -799,6 +797,8 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
         if (typeof ev.payload?.arrowX === 'number') {
           setArrowX(ev.payload.arrowX);
         }
+        setTabState('scratchbook');
+        setMenuOpen(false);
         setOpenPulse((p) => p + 1);
       })
       .then((fn) => {
@@ -808,11 +808,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     tauri.event
       .listen('menubar-open-smart-notes', () => {
         setTabState('scratchbook');
-        try {
-          localStorage.setItem(TAB_STORAGE_KEY, 'scratchbook');
-        } catch {
-          // ignore
-        }
+        setMenuOpen(false);
         setOpenPulse((p) => p + 1);
       })
       .then((fn) => {
@@ -881,7 +877,6 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
   );
   const themeKey = tab === 'calendar' ? 'events' : tab;
   const activeTheme = SECTION_THEMES[themeKey];
-  const headerLabel = tab === 'calendar' ? 'Calendar' : activeTheme.label;
   const gradient = HEADER_GRADIENTS[tab];
 
   const handleAddTask = async (e: React.FormEvent) => {
@@ -960,13 +955,11 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
     { id: 'calendar', label: 'Calendar', Icon: EventsIcon },
   ];
 
-  const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor;
-  const themeTitle =
-    theme === 'light' ? 'Theme: Light' : theme === 'dark' ? 'Theme: Dark' : 'Theme: System';
-
   // Caret horizontal position (relative to inner popover card, accounting for 10px wrapper padding)
   const caretLeftStyle =
     arrowX !== null ? { left: `${Math.max(24, Math.min(358, arrowX - 10))}px` } : { left: '50%' };
+
+  const spaceLetter = activeSpace === 'work' ? 'W' : 'P';
 
   return (
     <motion.div
@@ -993,7 +986,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
           />
           <path
             d="M1.5 9.6 L8.5 1.9 C9.3 1.05 10.7 1.05 11.5 1.9 L18.5 9.6"
-            stroke="rgba(255,255,255,0.22)"
+            stroke="rgba(255,255,255,0.2)"
             strokeWidth="1"
             strokeLinecap="round"
           />
@@ -1010,134 +1003,140 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
             : 'shadow-2xl ring-1 ring-black/6 dark:ring-white/10',
         )}
       >
-        {/* Color-Coded Editorial Header Band */}
-        <div className="relative overflow-hidden px-3.5 py-2.5 text-white">
-          <div
-            key={`wave-${tab}`}
-            aria-hidden="true"
-            className="clarity-bristle-wave pointer-events-none absolute inset-y-0 left-0 flex"
-            style={{ width: 'calc(100% + 56px)' }}
-          >
-            <div
-              className="h-full flex-1"
-              style={{ background: `linear-gradient(90deg, ${gradient.from}, ${gradient.to})` }}
-            />
-            <svg
-              viewBox="0 0 56 100"
-              preserveAspectRatio="none"
-              className="-ml-px h-full w-14 shrink-0"
-            >
-              <path
-                d="M0,0 L20,0 C42,14 14,30 38,48 C52,60 16,78 40,100 L0,100 Z"
-                fill={gradient.to}
-              />
-            </svg>
-          </div>
+        {/* Slim 2px color accent hairline tying the caret to the active section */}
+        <div
+          aria-hidden="true"
+          className="h-[2.5px] w-full shrink-0 transition-colors duration-300"
+          style={{ background: `linear-gradient(90deg, ${gradient.from}, ${gradient.to})` }}
+        />
 
-          <div className="relative z-10 flex h-7 items-center justify-between gap-2">
-            {/* Dynamic Logo + Section Title */}
-            <div className="flex min-w-0 items-center gap-2">
-              <ClarityLogoMark
-                section={themeKey}
-                className="h-6 w-6 rounded-lg shadow-xs ring-1 ring-white/25"
-              />
-              <div className="min-w-0">
-                <AnimatePresence mode="wait" initial={false}>
-                  <motion.div
-                    key={tab}
-                    initial={{ opacity: 0, y: 3 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -3 }}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className={cn(
-                      activeTheme.fontClass,
-                      'truncate leading-none text-white',
-                      tab === 'scratchbook'
-                        ? 'text-[18px] tracking-[0.05em]'
-                        : 'text-[17px] font-bold tracking-[-0.015em]',
-                    )}
-                  >
-                    {headerLabel}
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-            </div>
-
-            {/* Right Controls: Clean Personal | Work Toggle + Theme Cycle + Optional Close */}
-            <div className="flex shrink-0 items-center gap-1.5">
-              {preferences.workProfileEnabled && (
-                <div className="inline-flex items-center rounded-lg bg-black/20 p-0.5 text-[10px] font-bold backdrop-blur-sm ring-1 ring-white/15">
-                  {(['personal', 'work'] as const).map((space) => (
-                    <button
-                      key={space}
-                      type="button"
-                      onClick={() => requestSpaceSwitch(space)}
-                      className={cn(
-                        'rounded-md px-2 py-0.5 capitalize transition-all cursor-pointer',
-                        activeSpace === space
-                          ? 'bg-white text-slate-900 shadow-2xs'
-                          : 'text-white/75 hover:text-white',
-                      )}
-                    >
-                      {space}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={cycleTheme}
-                title={themeTitle}
-                aria-label={themeTitle}
-                className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-white/12 text-white/90 transition-colors hover:bg-white/22 hover:text-white cursor-pointer"
-              >
-                <ThemeIcon className="h-3.5 w-3.5" />
-              </button>
-
-              {onClose && (
+        {/* Variation A: Single Unified Top Bar (3 Spring Tabs + Compact Space/Theme Icon Popover) */}
+        <div className="flex items-center gap-1.5 border-b border-border/70 bg-card/70 px-2 py-1.5 backdrop-blur-sm">
+          <div className="grid flex-1 grid-cols-3 gap-1">
+            {tabs.map(({ id, label, Icon }) => {
+              const active = tab === id;
+              const sectionTheme = SECTION_THEMES[id === 'calendar' ? 'events' : id];
+              return (
                 <button
+                  key={id}
                   type="button"
-                  onClick={onClose}
-                  className="inline-flex h-6.5 w-6.5 items-center justify-center rounded-lg bg-white/12 text-white/90 transition-colors hover:bg-white/22 hover:text-white cursor-pointer"
-                  title="Close preview"
+                  onClick={() => setTab(id)}
+                  className={cn(
+                    'relative flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11.5px] font-bold transition-colors cursor-pointer',
+                    active ? 'text-white' : 'text-muted-foreground hover:text-foreground',
+                  )}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  {active && (
+                    <motion.div
+                      layoutId="menubar-active-tab-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className={cn('absolute inset-0 rounded-xl', sectionTheme.solidPillClass)}
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" active={active} inverted={active} />
+                    <span>{label}</span>
+                  </span>
                 </button>
-              )}
-            </div>
+              );
+            })}
           </div>
-        </div>
 
-        {/* Color-Coded 3-Tab Bar with Framer Motion layoutId Spring */}
-        <div className="grid grid-cols-3 gap-1 border-b border-border/70 bg-card/60 px-2 py-1.5 backdrop-blur-sm">
-          {tabs.map(({ id, label, Icon }) => {
-            const active = tab === id;
-            const sectionTheme = SECTION_THEMES[id === 'calendar' ? 'events' : id];
-            return (
+          {/* Compact Clarity Icon -> Workspace (Personal/Work) & Theme (Light/Dark/System) Popover */}
+          <PopoverPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverPrimitive.Trigger asChild>
               <button
-                key={id}
                 type="button"
-                onClick={() => setTab(id)}
-                className={cn(
-                  'relative flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11px] font-bold transition-colors cursor-pointer',
-                  active ? 'text-white' : 'text-muted-foreground hover:text-foreground',
-                )}
+                title={`Space: ${activeSpace === 'work' ? 'Work' : 'Personal'} · Appearance`}
+                aria-label="Workspace and appearance menu"
+                className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-background/85 transition-colors hover:bg-accent active:scale-95 cursor-pointer"
               >
-                {active && (
-                  <motion.div
-                    layoutId="menubar-active-tab-pill"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                    className={cn('absolute inset-0 rounded-xl', sectionTheme.solidPillClass)}
-                  />
+                <ClarityLogoMark section={themeKey} className="h-5 w-5 rounded-md" />
+                {preferences.workProfileEnabled && (
+                  <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-foreground text-[8.5px] font-extrabold leading-none text-background ring-1 ring-card">
+                    {spaceLetter}
+                  </span>
                 )}
-                <span className="relative z-10 flex items-center gap-1">
-                  <Icon className="h-3.5 w-3.5" active={active} inverted={active} />
-                  <span>{label}</span>
-                </span>
               </button>
-            );
-          })}
+            </PopoverPrimitive.Trigger>
+            <PopoverPrimitive.Portal>
+              <PopoverPrimitive.Content
+                align="end"
+                sideOffset={6}
+                collisionPadding={10}
+                className="clarity-select-content z-50 w-52 space-y-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-2xl ring-1 ring-black/8 dark:ring-white/10"
+              >
+                {preferences.workProfileEnabled && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Workspace
+                    </p>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-border/70 bg-muted/50 p-0.5 text-[11px] font-semibold">
+                      {(['personal', 'work'] as const).map((space) => (
+                        <button
+                          key={space}
+                          type="button"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            requestSpaceSwitch(space);
+                          }}
+                          className={cn(
+                            'rounded-md py-1 capitalize transition-all cursor-pointer',
+                            activeSpace === space
+                              ? 'bg-card text-foreground shadow-2xs'
+                              : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {space}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Appearance
+                  </p>
+                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-border/70 bg-muted/50 p-0.5 text-[10.5px] font-semibold">
+                    {(
+                      [
+                        { id: 'light', label: 'Light', Icon: Sun },
+                        { id: 'dark', label: 'Dark', Icon: Moon },
+                        { id: 'system', label: 'Auto', Icon: Monitor },
+                      ] as const
+                    ).map(({ id, label, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setTheme(id)}
+                        className={cn(
+                          'flex items-center justify-center gap-1 rounded-md py-1 transition-all cursor-pointer',
+                          theme === id
+                            ? 'bg-card text-foreground shadow-2xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        <Icon className="h-3 w-3" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </PopoverPrimitive.Content>
+            </PopoverPrimitive.Portal>
+          </PopoverPrimitive.Root>
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background/70 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
+              title="Close preview"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Animated Section Content Body */}
@@ -1332,7 +1331,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                 </div>
               )}
 
-              {tab === 'scratchbook' && <CompactScratchbook />}
+              {tab === 'scratchbook' && <CompactScratchbook focusPulse={openPulse} />}
 
               {tab === 'calendar' && <CompactCalendar events={events} milestones={milestones} />}
             </motion.div>

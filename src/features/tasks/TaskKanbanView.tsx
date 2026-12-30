@@ -4,11 +4,15 @@ import {
   DragOverlay,
   PointerSensor,
   TouchSensor,
-  closestCorners,
+  closestCenter,
+  pointerWithin,
+  rectIntersection,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -18,7 +22,7 @@ import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
 import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
 import { cn, formatShortDate, todayISO } from '@/lib/utils';
-import type { KanbanStage, Task } from '@/types/models';
+import type { KanbanStage, KanbanSubBucket, Task } from '@/types/models';
 import { getStageColorToken, type StageColorToken } from './stageColors';
 import { TaskContextMenu } from './TaskContextMenu';
 
@@ -26,8 +30,39 @@ interface TaskKanbanViewProps {
   tasks: Task[];
   groupByMilestone?: boolean;
   onSelectTask: (task: Task) => void;
-  onQuickAddInStage: (stageId: string, milestoneId?: string | null) => void;
+  onQuickAddInStage: (
+    stageId: string,
+    milestoneId?: string | null,
+    subBucketId?: string | null,
+  ) => void;
 }
+
+/**
+ * Reliable multi-container collision detection:
+ * 1. `pointerWithin` first so hovering an empty column or a Delegate sub-lane ALWAYS matches it.
+ *    When multiple nested containers match, prefer the most specific sub-bucket (`:bucket:`).
+ * 2. Fallback to `rectIntersection`, then `closestCenter`.
+ */
+const kanbanCollisionDetection: CollisionDetection = (args) => {
+  const prioritize = (collisions: ReturnType<typeof pointerWithin>) => {
+    if (collisions.length <= 1) return collisions;
+    const buckets = collisions.filter((c) => String(c.id).includes(':bucket:'));
+    if (buckets.length > 0) return buckets;
+    const stages = collisions.filter(
+      (c) => String(c.id).startsWith('stage:') || String(c.id).startsWith('lane:'),
+    );
+    if (stages.length > 0) return stages;
+    return collisions;
+  };
+
+  const pointerHits = pointerWithin(args);
+  if (pointerHits.length > 0) return prioritize(pointerHits);
+
+  const rectHits = rectIntersection(args);
+  if (rectHits.length > 0) return prioritize(rectHits);
+
+  return closestCenter(args);
+};
 
 function KanbanCard({
   task,
@@ -63,19 +98,14 @@ function KanbanCard({
   const subtasksDone = task.subtasks.filter((s) => s.completed).length;
   const isOverdue = !isDone && task.dueDate !== null && task.dueDate < todayISO();
 
-  const cardBody = (
+  const innerCard = (
     <div
-      ref={isOverlay ? undefined : setNodeRef}
-      style={style}
-      {...(isOverlay ? {} : attributes)}
-      {...(isOverlay ? {} : listeners)}
       onClick={onClick}
       className={cn(
-        'group rounded-xl border p-3.5 shadow-2xs transition-all duration-300 cursor-grab active:cursor-grabbing hover:-translate-y-[1px] hover:shadow-sm',
+        'group rounded-xl border p-3.5 shadow-2xs transition-all duration-200 hover:-translate-y-[1px] hover:shadow-sm',
         colorToken.cardGradientClass,
         justLanded && 'clarity-kanban-wash',
-        isDragging && 'opacity-30',
-        isOverlay && 'rotate-[1.5deg] scale-[1.03] shadow-2xl ring-1 ring-border',
+        isOverlay && 'rotate-[1.2deg] scale-[1.03] shadow-2xl ring-2 ring-foreground/20',
       )}
     >
       <div className="flex items-start gap-2">
@@ -139,79 +169,131 @@ function KanbanCard({
     </div>
   );
 
-  if (isOverlay) return cardBody;
-  return <TaskContextMenu task={task}>{cardBody}</TaskContextMenu>;
+  if (isOverlay) return innerCard;
+
+  // Keep @dnd-kit ref & pointer listeners on the outer div so Radix ContextMenu never intercepts drag start
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      className={cn(
+        'touch-none select-none cursor-grab active:cursor-grabbing',
+        isDragging && 'opacity-30',
+      )}
+    >
+      <TaskContextMenu task={task}>{innerCard}</TaskContextMenu>
+    </div>
+  );
 }
 
-function KanbanColumn({
+function SubBucketZone({
   droppableId,
+  bucket,
   stage,
   tasks,
+  colorToken,
+  isDraggingAny,
   milestoneMap,
   eventMap,
   milestoneParentEventMap,
   recentlyMovedId,
   onSelectTask,
   onQuickAdd,
+  onRenameBucket,
 }: {
   droppableId: string;
+  bucket: KanbanSubBucket;
   stage: KanbanStage;
   tasks: Task[];
+  colorToken: StageColorToken;
+  isDraggingAny: boolean;
   milestoneMap: Map<string, string>;
   eventMap: Map<string, string>;
   milestoneParentEventMap: Map<string, string>;
   recentlyMovedId: string | null;
   onSelectTask: (task: Task) => void;
   onQuickAdd: () => void;
+  onRenameBucket: (nextName: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: droppableId,
-    data: { type: 'stage', stageId: stage.id },
+    data: { type: 'bucket', stageId: stage.id, subBucketId: bucket.id },
   });
+  const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState(bucket.name);
 
-  const colorToken = getStageColorToken(stage.color);
+  const commitRename = () => {
+    setEditing(false);
+    const trimmed = draftName.trim();
+    if (trimmed && trimmed !== bucket.name) {
+      onRenameBucket(trimmed);
+    } else {
+      setDraftName(bucket.name);
+    }
+  };
 
   return (
     <div
       ref={setNodeRef}
       className={cn(
-        'flex w-[292px] shrink-0 flex-col overflow-hidden rounded-2xl border transition-all duration-200',
-        colorToken.columnBgClass,
-        isOver && 'scale-[1.01] ring-2 ring-foreground/25',
+        'flex flex-col gap-2 rounded-xl border border-black/8 bg-black/[0.025] p-2.5 transition-all duration-200 dark:border-white/10 dark:bg-white/[0.025]',
+        isDraggingAny && 'border-dashed',
+        isOver &&
+          'scale-[1.01] border-solid border-foreground/35 bg-foreground/[0.06] ring-2 ring-foreground/20 shadow-sm',
       )}
     >
-      <div className={cn('h-1.5 w-full', colorToken.barClass)} />
-
-      <div className="flex items-center justify-between px-3.5 py-3">
-        <div className="flex items-center gap-2">
-          <span className={cn('h-2.5 w-2.5 rounded-full', colorToken.dotClass)} />
-          <h3 className="font-display text-xs font-bold tracking-tight text-foreground">
-            {stage.name}
-          </h3>
-          <span
-            className={cn(
-              'rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums',
-              colorToken.badgeClass,
-            )}
-          >
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          {editing ? (
+            <input
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename();
+                if (e.key === 'Escape') {
+                  setDraftName(bucket.name);
+                  setEditing(false);
+                }
+              }}
+              autoFocus
+              className="h-6 w-full rounded-md border border-border bg-background px-1.5 text-[11.5px] font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setDraftName(bucket.name);
+                setEditing(true);
+              }}
+              title="Click to rename person / sub-lane"
+              className="truncate rounded px-1 py-0.5 text-left text-[11.5px] font-bold tracking-tight text-foreground/90 transition-colors hover:bg-foreground/8 cursor-pointer"
+            >
+              {bucket.name}
+            </button>
+          )}
+          <span className="shrink-0 rounded-full bg-foreground/8 px-1.5 py-0.2 text-[10px] font-bold tabular-nums text-muted-foreground">
             {tasks.length}
           </span>
         </div>
         <button
           type="button"
           onClick={onQuickAdd}
-          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-black/6 hover:text-foreground dark:hover:bg-white/10 cursor-pointer"
-          title={`Add task to ${stage.name}`}
+          className="rounded-md p-0.5 text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground cursor-pointer"
+          title={`Add task to ${bucket.name}`}
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-3 w-3" />
         </button>
       </div>
 
       <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-        <div className="flex min-h-[160px] flex-1 flex-col gap-2.5 px-3 pb-3.5">
+        <div className="flex min-h-[64px] flex-col gap-2">
           {tasks.map((task) => {
             const evId =
-              task.eventId ?? (task.milestoneId ? milestoneParentEventMap.get(task.milestoneId) : undefined);
+              task.eventId ??
+              (task.milestoneId ? milestoneParentEventMap.get(task.milestoneId) : undefined);
             return (
               <KanbanCard
                 key={task.id}
@@ -226,12 +308,179 @@ function KanbanColumn({
             );
           })}
           {tasks.length === 0 && (
-            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-black/10 py-8 text-[11px] text-muted-foreground/70 dark:border-white/10">
-              Drop tasks here
+            <div
+              className={cn(
+                'flex flex-1 items-center justify-center rounded-lg border border-dashed py-3 text-[10.5px] transition-colors',
+                isOver
+                  ? 'border-foreground/35 bg-foreground/[0.04] font-semibold text-foreground'
+                  : 'border-black/10 text-muted-foreground/60 dark:border-white/10',
+              )}
+            >
+              {isOver ? `Drop for ${bucket.name}` : `Drag to ${bucket.name}`}
             </div>
           )}
         </div>
       </SortableContext>
+    </div>
+  );
+}
+
+function KanbanColumn({
+  droppableId,
+  stage,
+  tasks,
+  isDraggingAny,
+  isHighlighted,
+  milestoneMap,
+  eventMap,
+  milestoneParentEventMap,
+  recentlyMovedId,
+  onSelectTask,
+  onQuickAdd,
+  onRenameBucket,
+}: {
+  droppableId: string;
+  stage: KanbanStage;
+  tasks: Task[];
+  isDraggingAny: boolean;
+  isHighlighted: boolean;
+  milestoneMap: Map<string, string>;
+  eventMap: Map<string, string>;
+  milestoneParentEventMap: Map<string, string>;
+  recentlyMovedId: string | null;
+  onSelectTask: (task: Task) => void;
+  onQuickAdd: (subBucketId?: string | null) => void;
+  onRenameBucket: (bucketId: string, nextName: string) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: droppableId,
+    data: { type: 'stage', stageId: stage.id },
+  });
+
+  const colorToken = getStageColorToken(stage.color);
+  const activeTarget = isOver || isHighlighted;
+  const subBuckets = stage.subBuckets && stage.subBuckets.length > 0 ? stage.subBuckets : null;
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        'flex min-w-[272px] flex-1 flex-col rounded-2xl border transition-all duration-200',
+        colorToken.columnBgClass,
+        activeTarget && 'ring-2 ring-foreground/30 shadow-lg brightness-[1.04]',
+      )}
+    >
+      {/* Frozen (Sticky) Column Header as page scrolls infinitely */}
+      <div
+        className={cn(
+          'sticky top-0 z-20 overflow-hidden rounded-t-2xl border-b border-black/6 backdrop-blur-md transition-colors dark:border-white/8',
+          colorToken.columnBgClass,
+        )}
+      >
+        <div
+          className={cn(
+            'h-1.5 w-full transition-opacity',
+            colorToken.barClass,
+            activeTarget && 'opacity-100',
+          )}
+        />
+        <div className="flex items-center justify-between px-3.5 py-3">
+          <div className="flex items-center gap-2">
+            <span className={cn('h-2.5 w-2.5 rounded-full', colorToken.dotClass)} />
+            <h3 className="font-display text-xs font-bold tracking-tight text-foreground">
+              {stage.name}
+            </h3>
+            <span
+              className={cn(
+                'rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums',
+                colorToken.badgeClass,
+              )}
+            >
+              {tasks.length}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            {activeTarget && isDraggingAny && (
+              <span className="rounded-full bg-foreground/12 px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                Move here
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => onQuickAdd(subBuckets?.[0]?.id ?? null)}
+              className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-black/6 hover:text-foreground dark:hover:bg-white/10 cursor-pointer"
+              title={`Add task to ${stage.name}`}
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Column Body — no nested vertical scroll trap; scrolls cleanly with the page */}
+      {subBuckets ? (
+        <div className="flex flex-1 flex-col gap-2.5 p-3">
+          {subBuckets.map((bucket, idx) => {
+            const bucketTasks = tasks.filter((t) => {
+              if (t.subBucketId) return t.subBucketId === bucket.id;
+              // Tasks in a split stage without a subBucketId default gracefully to the first sub-lane
+              return idx === 0;
+            });
+            return (
+              <SubBucketZone
+                key={bucket.id}
+                droppableId={`${droppableId}:bucket:${bucket.id}`}
+                bucket={bucket}
+                stage={stage}
+                tasks={bucketTasks}
+                colorToken={colorToken}
+                isDraggingAny={isDraggingAny}
+                milestoneMap={milestoneMap}
+                eventMap={eventMap}
+                milestoneParentEventMap={milestoneParentEventMap}
+                recentlyMovedId={recentlyMovedId}
+                onSelectTask={onSelectTask}
+                onQuickAdd={() => onQuickAdd(bucket.id)}
+                onRenameBucket={(name) => onRenameBucket(bucket.id, name)}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+          <div className="flex min-h-[180px] flex-1 flex-col gap-2.5 p-3">
+            {tasks.map((task) => {
+              const evId =
+                task.eventId ??
+                (task.milestoneId ? milestoneParentEventMap.get(task.milestoneId) : undefined);
+              return (
+                <KanbanCard
+                  key={task.id}
+                  task={task}
+                  isDone={stage.isCompleted}
+                  colorToken={colorToken}
+                  milestoneTitle={task.milestoneId ? milestoneMap.get(task.milestoneId) : undefined}
+                  eventTitle={evId ? eventMap.get(evId) : undefined}
+                  justLanded={recentlyMovedId === task.id}
+                  onClick={() => onSelectTask(task)}
+                />
+              );
+            })}
+            {tasks.length === 0 && (
+              <div
+                className={cn(
+                  'flex flex-1 items-center justify-center rounded-xl border border-dashed py-10 text-[11px] transition-colors',
+                  activeTarget
+                    ? 'border-foreground/35 bg-foreground/[0.04] font-semibold text-foreground'
+                    : 'border-black/10 text-muted-foreground/70 dark:border-white/10',
+                )}
+              >
+                {activeTarget ? `Drop into ${stage.name}` : 'Drop tasks here'}
+              </div>
+            )}
+          </div>
+        </SortableContext>
+      )}
     </div>
   );
 }
@@ -242,15 +491,16 @@ export function TaskKanbanView({
   onSelectTask,
   onQuickAddInStage,
 }: TaskKanbanViewProps) {
-  const { stages, milestones, events, saveTask } = useWorkspace();
+  const { stages, milestones, events, saveTask, saveStage } = useWorkspace();
   const { triggerFeedback } = useFeedbackBurst();
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [overStageId, setOverStageId] = useState<string | null>(null);
   const [recentlyMovedId, setRecentlyMovedId] = useState<string | null>(null);
   const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>({});
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 5 } }),
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 5 } }),
   );
 
   const milestoneMap = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
@@ -268,14 +518,19 @@ export function TaskKanbanView({
 
   const lanes = useMemo(() => {
     if (!groupByMilestone) return [];
-    const list: Array<{ id: string; milestoneId: string | null; title: string; subtitle?: string; items: Task[] }> =
-      milestones.map((m) => ({
-        id: m.id,
-        milestoneId: m.id,
-        title: m.title,
-        subtitle: m.eventId ? eventMap.get(m.eventId) : undefined,
-        items: tasks.filter((t) => t.milestoneId === m.id),
-      }));
+    const list: Array<{
+      id: string;
+      milestoneId: string | null;
+      title: string;
+      subtitle?: string;
+      items: Task[];
+    }> = milestones.map((m) => ({
+      id: m.id,
+      milestoneId: m.id,
+      title: m.title,
+      subtitle: m.eventId ? eventMap.get(m.eventId) : undefined,
+      items: tasks.filter((t) => t.milestoneId === m.id),
+    }));
 
     const unlinked = tasks.filter((t) => !t.milestoneId);
     if (unlinked.length > 0 || list.length === 0) {
@@ -289,46 +544,83 @@ export function TaskKanbanView({
     return list;
   }, [groupByMilestone, milestones, tasks, eventMap]);
 
+  const parseDropTarget = (overId: string) => {
+    let destinationStageId: string | null = null;
+    let destinationMilestoneId: string | null | undefined = undefined;
+    let destinationSubBucketId: string | null | undefined = undefined;
+
+    if (overId.includes(':bucket:')) {
+      const [prefix, bucketId] = overId.split(':bucket:');
+      destinationSubBucketId = bucketId ?? null;
+      if (prefix.startsWith('lane:')) {
+        const parts = prefix.split(':');
+        const laneId = parts[1];
+        destinationStageId = parts[3] ?? null;
+        destinationMilestoneId = laneId === '__general__' ? null : laneId;
+      } else if (prefix.startsWith('stage:')) {
+        destinationStageId = prefix.replace('stage:', '');
+      }
+    } else if (overId.startsWith('lane:')) {
+      const parts = overId.split(':');
+      const laneId = parts[1];
+      destinationStageId = parts[3] ?? null;
+      destinationMilestoneId = laneId === '__general__' ? null : laneId;
+      destinationSubBucketId = null;
+    } else if (overId.startsWith('stage:')) {
+      destinationStageId = overId.replace('stage:', '');
+      destinationSubBucketId = null;
+    } else {
+      const overTask = tasks.find((t) => t.id === overId);
+      if (overTask) {
+        destinationStageId = overTask.stageId;
+        destinationSubBucketId = overTask.subBucketId ?? null;
+        if (groupByMilestone) destinationMilestoneId = overTask.milestoneId;
+      }
+    }
+
+    return { destinationStageId, destinationMilestoneId, destinationSubBucketId };
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
     setActiveTaskId(String(event.active.id));
   };
 
+  const handleDragOver = (event: DragOverEvent) => {
+    if (!event.over) {
+      setOverStageId(null);
+      return;
+    }
+    const { destinationStageId } = parseDropTarget(String(event.over.id));
+    setOverStageId(destinationStageId);
+  };
+
   const handleDragEnd = async (event: DragEndEvent) => {
     setActiveTaskId(null);
+    setOverStageId(null);
     const { active, over } = event;
     if (!over) return;
 
     const draggedTask = tasks.find((t) => t.id === String(active.id));
     if (!draggedTask) return;
 
-    const overId = String(over.id);
-    let destinationStageId: string | null = null;
-    let destinationMilestoneId: string | null | undefined = undefined;
-
-    if (overId.startsWith('lane:')) {
-      // lane:<laneId>:stage:<stageId>
-      const parts = overId.split(':');
-      const laneId = parts[1];
-      destinationStageId = parts[3] ?? null;
-      destinationMilestoneId = laneId === '__general__' ? null : laneId;
-    } else if (overId.startsWith('stage:')) {
-      destinationStageId = overId.replace('stage:', '');
-    } else {
-      const overTask = tasks.find((t) => t.id === overId);
-      if (overTask) {
-        destinationStageId = overTask.stageId;
-        if (groupByMilestone) destinationMilestoneId = overTask.milestoneId;
-      }
-    }
-
+    const { destinationStageId, destinationMilestoneId, destinationSubBucketId } = parseDropTarget(
+      String(over.id),
+    );
     if (!destinationStageId) return;
+
+    const destStage = stages.find((s) => s.id === destinationStageId);
+    const resolvedBucketId =
+      destStage?.subBuckets && destStage.subBuckets.length > 0
+        ? destinationSubBucketId ?? destStage.subBuckets[0].id
+        : null;
+
     const stageChanged = destinationStageId !== draggedTask.stageId;
+    const bucketChanged = (resolvedBucketId ?? null) !== (draggedTask.subBucketId ?? null);
     const milestoneChanged =
       destinationMilestoneId !== undefined && destinationMilestoneId !== draggedTask.milestoneId;
 
-    if (!stageChanged && !milestoneChanged) return;
+    if (!stageChanged && !bucketChanged && !milestoneChanged) return;
 
-    const destStage = stages.find((s) => s.id === destinationStageId);
     setRecentlyMovedId(draggedTask.id);
     window.setTimeout(() => {
       setRecentlyMovedId((curr) => (curr === draggedTask.id ? null : curr));
@@ -336,12 +628,14 @@ export function TaskKanbanView({
 
     const now = new Date().toISOString();
     const prevStageId = draggedTask.stageId;
+    const prevBucketId = draggedTask.subBucketId ?? null;
     const prevMilestoneId = draggedTask.milestoneId;
     const prevCompletedAt = draggedTask.completedAt ?? null;
 
     await saveTask({
       ...draggedTask,
       stageId: destinationStageId,
+      subBucketId: resolvedBucketId,
       milestoneId:
         destinationMilestoneId !== undefined ? destinationMilestoneId : draggedTask.milestoneId,
       completedAt: destStage?.isCompleted ? now : null,
@@ -350,15 +644,19 @@ export function TaskKanbanView({
 
     if (destStage) {
       if (destStage.isCompleted && stageChanged) {
-        triggerFeedback({ mode: 'task', color: '#1e3a8a', label: 'Task Completed' });
+        triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task Completed' });
       }
-      toast.success(`Moved to ${destStage.name}`, {
+      const bucketName = resolvedBucketId
+        ? destStage.subBuckets?.find((b) => b.id === resolvedBucketId)?.name
+        : null;
+      toast.success(bucketName ? `Moved to ${destStage.name} · ${bucketName}` : `Moved to ${destStage.name}`, {
         action: {
           label: 'Undo',
           onClick: () => {
             void saveTask({
               ...draggedTask,
               stageId: prevStageId,
+              subBucketId: prevBucketId,
               milestoneId: prevMilestoneId,
               completedAt: prevCompletedAt,
               updatedAt: new Date().toISOString(),
@@ -369,32 +667,49 @@ export function TaskKanbanView({
     }
   };
 
+  const handleRenameBucket = async (stage: KanbanStage, bucketId: string, nextName: string) => {
+    if (!stage.subBuckets) return;
+    const nextBuckets = stage.subBuckets.map((b) =>
+      b.id === bucketId ? { ...b, name: nextName } : b,
+    );
+    await saveStage({ ...stage, subBuckets: nextBuckets });
+    toast.success(`Renamed lane to "${nextName}"`);
+  };
+
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={kanbanCollisionDetection}
       onDragStart={handleDragStart}
+      onDragOver={handleDragOver}
+      onDragCancel={() => {
+        setActiveTaskId(null);
+        setOverStageId(null);
+      }}
       onDragEnd={handleDragEnd}
     >
       {!groupByMilestone ? (
-        <div className="flex gap-4 overflow-x-auto overscroll-x-contain pb-4 pt-1">
+        <div className="flex w-full items-start gap-4 pb-10 pt-1">
           {stages.map((stage) => (
             <KanbanColumn
               key={stage.id}
               droppableId={`stage:${stage.id}`}
               stage={stage}
               tasks={tasks.filter((t) => t.stageId === stage.id)}
+              isDraggingAny={Boolean(activeTaskId)}
+              isHighlighted={Boolean(activeTaskId && overStageId === stage.id && activeTask?.stageId !== stage.id)}
               milestoneMap={milestoneMap}
               eventMap={eventMap}
               milestoneParentEventMap={milestoneParentEventMap}
               recentlyMovedId={recentlyMovedId}
               onSelectTask={onSelectTask}
-              onQuickAdd={() => onQuickAddInStage(stage.id)}
+              onQuickAdd={(subBucketId) => onQuickAddInStage(stage.id, null, subBucketId)}
+              onRenameBucket={(bucketId, name) => void handleRenameBucket(stage, bucketId, name)}
             />
           ))}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-6 pb-10">
           {lanes.map((lane) => {
             const isCollapsed = Boolean(collapsedLanes[lane.id]);
             return (
@@ -431,19 +746,28 @@ export function TaskKanbanView({
                 </button>
 
                 {!isCollapsed && (
-                  <div className="flex gap-4 overflow-x-auto overscroll-x-contain pb-3 pt-0.5">
+                  <div className="flex w-full items-start gap-4 pb-2 pt-0.5">
                     {stages.map((stage) => (
                       <KanbanColumn
                         key={`${lane.id}-${stage.id}`}
                         droppableId={`lane:${lane.id}:stage:${stage.id}`}
                         stage={stage}
                         tasks={lane.items.filter((t) => t.stageId === stage.id)}
+                        isDraggingAny={Boolean(activeTaskId)}
+                        isHighlighted={Boolean(
+                          activeTaskId && overStageId === stage.id && activeTask?.stageId !== stage.id,
+                        )}
                         milestoneMap={milestoneMap}
                         eventMap={eventMap}
                         milestoneParentEventMap={milestoneParentEventMap}
                         recentlyMovedId={recentlyMovedId}
                         onSelectTask={onSelectTask}
-                        onQuickAdd={() => onQuickAddInStage(stage.id, lane.milestoneId)}
+                        onQuickAdd={(subBucketId) =>
+                          onQuickAddInStage(stage.id, lane.milestoneId, subBucketId)
+                        }
+                        onRenameBucket={(bucketId, name) =>
+                          void handleRenameBucket(stage, bucketId, name)
+                        }
                       />
                     ))}
                   </div>

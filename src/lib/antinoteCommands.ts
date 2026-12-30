@@ -430,3 +430,46 @@ export async function handleAntinotePaste(
   document.execCommand('insertText', false, plain);
   if (editorEl) onChanged(editorEl.innerHTML);
 }
+
+/**
+ * Focuses the Scratchbook contentEditable editor on a fresh ready-to-paste line:
+ * - If empty: focuses at start.
+ * - If non-empty: ensures a clean trailing empty `<div><br></div>` and places caret inside it.
+ */
+export function focusEditorOnNewLine(editorEl: HTMLDivElement | null) {
+  if (!editorEl) return;
+  editorEl.focus({ preventScroll: true });
+  const sel = window.getSelection();
+  if (!sel) return;
+
+  const hasContent = (editorEl.textContent ?? '').replace(/\u00a0/g, '').trim().length > 0;
+  if (!hasContent) {
+    const r = document.createRange();
+    r.selectNodeContents(editorEl);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    return;
+  }
+
+  const last = editorEl.lastChild;
+  const isTrailingEmptyLine =
+    last instanceof HTMLElement &&
+    last.tagName === 'DIV' &&
+    (last.textContent ?? '').replace(/\u00a0/g, '').trim().length === 0;
+
+  let targetDiv: HTMLElement;
+  if (isTrailingEmptyLine) {
+    targetDiv = last;
+  } else {
+    targetDiv = document.createElement('div');
+    targetDiv.appendChild(document.createElement('br'));
+    editorEl.appendChild(targetDiv);
+  }
+
+  const r = document.createRange();
+  r.setStart(targetDiv, 0);
+  r.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(r);
+}

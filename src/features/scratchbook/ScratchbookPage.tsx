@@ -25,6 +25,7 @@ import { useWorkspace } from '@/data/DataProvider';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
 import { extractPlainText, sanitizeNoteHtml } from '@/lib/sanitizeHtml';
 import {
+  focusEditorOnNewLine,
   handleAntinoteBeforeInput,
   handleAntinoteEditorClick,
   handleAntinotePaste,
@@ -129,6 +130,7 @@ export function ScratchbookPage() {
   }, [scratchNotes, selectedId]);
 
   // Sync editor DOM cleanly when switching notes
+  const initialFocusDoneRef = useRef(false);
   useEffect(() => {
     activeNoteIdRef.current = activeNote?.id ?? null;
     const clean = sanitizeNoteHtml(activeNote?.content ?? '');
@@ -138,6 +140,10 @@ export function ScratchbookPage() {
     }
     if (activeNote && !selectedId) {
       setSelectedId(activeNote.id);
+    }
+    if (!initialFocusDoneRef.current) {
+      initialFocusDoneRef.current = true;
+      window.setTimeout(() => focusEditorOnNewLine(editorRef.current), 60);
     }
   }, [activeNote?.id]);
 

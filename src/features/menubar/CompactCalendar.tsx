@@ -255,18 +255,18 @@ export function CompactCalendar({ events, milestones = [] }: CompactCalendarProp
             onClick={() => stepYear(-1)}
             title={`Previous year (${MONTH_NAMES[viewMonth]} ${viewYear - 1})`}
             aria-label="Previous year"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <ChevronsLeft className="h-3.5 w-3.5" />
+            <ChevronsLeft className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={() => stepMonth(-1)}
             title="Previous month"
             aria-label="Previous month"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ChevronLeft className="h-4 w-4" />
           </button>
         </div>
 
@@ -291,18 +291,18 @@ export function CompactCalendar({ events, milestones = [] }: CompactCalendarProp
             onClick={() => stepMonth(1)}
             title="Next month"
             aria-label="Next month"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-4 w-4" />
           </button>
           <button
             type="button"
             onClick={() => stepYear(1)}
             title={`Next year (${MONTH_NAMES[viewMonth]} ${viewYear + 1})`}
             aria-label="Next year"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border/70 bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-95 cursor-pointer"
           >
-            <ChevronsRight className="h-3.5 w-3.5" />
+            <ChevronsRight className="h-4 w-4" />
           </button>
         </div>
       </div>

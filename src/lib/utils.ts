@@ -58,3 +58,18 @@ export function formatRelativeCountdown(targetISO: string, referenceISO: string 
   if (days > 1) return { label: `In ${days}d`, days };
   return { label: `${Math.abs(days)}d ago`, days };
 }
+
+/**
+ * Focuses an input and places the caret cleanly at the end of any existing text
+ * (or at index 0 if empty), without highlighting/selecting all text.
+ */
+export function focusInputAtEnd(el: HTMLInputElement | null) {
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  const len = el.value.length;
+  try {
+    el.setSelectionRange(len, len);
+  } catch {
+    // ignore for non-selectable input types
+  }
+}

@@ -1,9 +1,16 @@
+export interface KanbanSubBucket {
+  id: string;
+  name: string;
+}
+
 export interface KanbanStage {
   id: string;
   name: string;
   color: string;
   order: number;
   isCompleted: boolean;
+  /** Optional 3-lane sub-buckets inside the same stage rectangle (e.g. Delegate -> Person 1/2/3) */
+  subBuckets?: KanbanSubBucket[];
 }
 
 export interface Subtask {
@@ -19,6 +26,8 @@ export interface Task {
   subtasks: Subtask[];
   dueDate: string | null; // YYYY-MM-DD
   stageId: string;
+  /** Optional sub-bucket inside a split stage (e.g. Delegate person lane) */
+  subBucketId?: string | null;
   order: number;
   milestoneId: string | null;
   eventId?: string | null;
