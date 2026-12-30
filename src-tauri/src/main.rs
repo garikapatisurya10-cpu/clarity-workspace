@@ -153,6 +153,112 @@ mod macos_panel {
             ns_win.orderOut(None);
         }
     }
+
+    /// Positions the Menu Bar NSPanel strictly on the macOS screen containing the cursor
+    /// (fixing multi-monitor jumps & 1x/2x DPI scaling mismatches between laptop and external displays).
+    pub fn position_on_active_screen(
+        app: &tauri::AppHandle,
+        win: &WebviewWindow,
+        has_click: bool,
+    ) -> Option<f64> {
+        use objc2_foundation::{NSArray, NSPoint, NSRect};
+
+        let raw_ns_win = win.ns_window().ok()?;
+        let win_w = 404.0_f64;
+        let margin = 10.0_f64;
+
+        unsafe {
+            let event_cls = AnyClass::get(c"NSEvent")?;
+            let screen_cls = AnyClass::get(c"NSScreen")?;
+            let mouse: NSPoint = msg_send![event_cls, mouseLocation];
+            let screens: Option<Retained<NSArray<AnyObject>>> = msg_send![screen_cls, screens];
+            let screens = screens?;
+            if screens.len() == 0 {
+                return None;
+            }
+
+            // Primary screen (index 0 in NSScreen.screens) defines the Cocoa origin & Tauri top-left Y reference
+            let primary_screen = screens.objectAtIndex(0);
+            let primary_frame: NSRect = msg_send![&*primary_screen, frame];
+            let primary_scale: f64 = msg_send![&*primary_screen, backingScaleFactor];
+            let primary_h = primary_frame.size.height;
+
+            // Find the exact NSScreen currently containing the mouse cursor
+            let mut active_screen = primary_screen.clone();
+            for s in screens.iter() {
+                let f: NSRect = msg_send![&*s, frame];
+                let in_x = mouse.x >= f.origin.x && mouse.x < f.origin.x + f.size.width;
+                let in_y = mouse.y >= f.origin.y && mouse.y < f.origin.y + f.size.height;
+                if in_x && in_y {
+                    active_screen = s.clone();
+                    break;
+                }
+            }
+
+            let screen_frame: NSRect = msg_send![&*active_screen, frame];
+            let visible_frame: NSRect = msg_send![&*active_screen, visibleFrame];
+            let active_scale: f64 = msg_send![&*active_screen, backingScaleFactor];
+
+            // Check if tray.rect() lies on this active screen (in logical points)
+            let tray_x_on_active: Option<f64> = app
+                .tray_by_id("clarity-tray")
+                .and_then(|tray| tray.rect().ok().flatten())
+                .and_then(|rect| {
+                    let scale = if active_scale > 0.0 {
+                        active_scale
+                    } else if primary_scale > 0.0 {
+                        primary_scale
+                    } else {
+                        2.0
+                    };
+                    let pos = rect.position.to_logical::<f64>(scale);
+                    let size = rect.size.to_logical::<f64>(scale);
+                    let cx = pos.x + size.width / 2.0;
+                    let cy_cocoa = primary_h - (pos.y + size.height / 2.0);
+                    let on_x = cx >= screen_frame.origin.x
+                        && cx <= screen_frame.origin.x + screen_frame.size.width;
+                    let on_y = cy_cocoa >= screen_frame.origin.y
+                        && cy_cocoa <= screen_frame.origin.y + screen_frame.size.height;
+                    if on_x && on_y {
+                        Some(cx)
+                    } else {
+                        None
+                    }
+                });
+
+            let anchor_x = if let Some(tx) = tray_x_on_active {
+                // Dead-center on our tray icon on this screen
+                tx
+            } else if has_click {
+                // Clicked on a secondary display where macOS didn't report tray.rect() for this screen:
+                // anchor directly at the clicked mouse X on this screen!
+                mouse.x
+            } else {
+                // Option+C pressed on a screen without our tray rect: neatly anchor top-right of active screen
+                screen_frame.origin.x + screen_frame.size.width - (win_w / 2.0) - 16.0
+            };
+
+            let min_x = screen_frame.origin.x + margin;
+            let max_x = screen_frame.origin.x + screen_frame.size.width - win_w - margin;
+            let target_x = (anchor_x - win_w / 2.0).clamp(min_x, max_x.max(min_x));
+
+            // Top Y in Cocoa coordinates: just below this screen's menu bar
+            let screen_top = screen_frame.origin.y + screen_frame.size.height;
+            let visible_top = visible_frame.origin.y + visible_frame.size.height;
+            let top_y = if visible_top < screen_top - 4.0 {
+                visible_top - 1.0
+            } else {
+                // Full-screen or auto-hidden menu bar fallback
+                screen_top - 26.0
+            };
+
+            let ns_win: &NSWindow = &*(raw_ns_win as *const NSWindow);
+            let _: () = msg_send![ns_win, setFrameTopLeftPoint: NSPoint::new(target_x, top_y)];
+
+            let arrow_x = (anchor_x - target_x).clamp(32.0, win_w - 32.0);
+            Some(arrow_x)
+        }
+    }
 }
 
 fn position_menubar_window(
@@ -160,13 +266,20 @@ fn position_menubar_window(
     win: &WebviewWindow,
     click_pos: Option<PhysicalPosition<f64>>,
 ) -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(arrow_x) =
+            macos_panel::position_on_active_screen(app, win, click_pos.is_some())
+        {
+            return arrow_x;
+        }
+    }
+
     let scale = win.scale_factor().unwrap_or(2.0);
     let win_w = 404.0;
     let margin = 10.0;
     let mut arrow_x = win_w / 2.0;
 
-    // Always prefer the exact bounding rect center of the Clarity tray icon
-    // so clicking at an angle OR pressing Option+C always points dead-center to our icon!
     let tray_anchor: Option<(f64, f64)> = app
         .tray_by_id("clarity-tray")
         .and_then(|tray| tray.rect().ok().flatten())
@@ -192,16 +305,8 @@ fn position_menubar_window(
             target_x = target_x.max(margin);
         }
 
-        // Exact X position of the tray icon center relative to the popover's left edge
         arrow_x = (anchor_x - target_x).clamp(32.0, win_w - 32.0);
-
         let _ = win.set_position(LogicalPosition::new(target_x, target_y));
-    } else if let Ok(Some(monitor)) = win.current_monitor() {
-        let m_pos = monitor.position();
-        let m_size = monitor.size();
-        let max_x = ((m_pos.x as f64 + m_size.width as f64) / scale) - win_w - 16.0;
-        let top_y = (m_pos.y as f64 / scale) + 28.0;
-        let _ = win.set_position(LogicalPosition::new(max_x.max(12.0), top_y));
     }
 
     arrow_x

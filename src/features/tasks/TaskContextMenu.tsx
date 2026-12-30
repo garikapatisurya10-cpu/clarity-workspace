@@ -38,24 +38,27 @@ export function TaskContextMenu({ task, compact = false, children }: TaskContext
     if (stageId === task.stageId) return;
     const target = stages.find((s) => s.id === stageId);
     const prevStageId = task.stageId;
+    const prevBucketId = task.subBucketId ?? null;
     const prevCompletedAt = task.completedAt ?? null;
     const now = new Date().toISOString();
     await saveTask({
       ...task,
       stageId,
+      subBucketId: target?.subBuckets?.[0]?.id ?? null,
       completedAt: target?.isCompleted ? now : null,
       updatedAt: now,
     });
     if (target?.isCompleted) {
       triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task completed!' });
     }
-    toast.success(`Moved to ${target?.name ?? 'stage'}`, {
+    toast.success(target ? `Moved to ${target.name}` : 'Moved to In Backlog', {
       action: {
         label: 'Undo',
         onClick: () => {
           void saveTask({
             ...task,
             stageId: prevStageId,
+            subBucketId: prevBucketId,
             completedAt: prevCompletedAt,
             updatedAt: new Date().toISOString(),
           });
@@ -139,6 +142,20 @@ export function TaskContextMenu({ task, compact = false, children }: TaskContext
             <Layers className="h-3 w-3" />
             Move Stage
           </ContextMenu.Label>
+          <ContextMenu.Item
+            onSelect={() => void moveStage('')}
+            className={cn(
+              'flex cursor-pointer items-center justify-between gap-2 rounded-lg font-medium outline-none transition-colors hover:bg-accent focus:bg-accent',
+              compact ? 'px-2 py-1 text-[11px]' : 'px-2 py-1.5 text-xs',
+              !task.stageId && 'bg-secondary/70 font-semibold',
+            )}
+          >
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full border border-dashed border-muted-foreground" />
+              <span>In Backlog</span>
+            </span>
+            {!task.stageId && <span className="text-[9.5px] text-muted-foreground">Current</span>}
+          </ContextMenu.Item>
           {stages.map((s) => {
             const active = s.id === task.stageId;
             return (

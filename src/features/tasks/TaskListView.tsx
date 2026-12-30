@@ -76,7 +76,11 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
 
   const processedTasks = useMemo(() => {
     const filtered = tasks.filter((t) => {
-      if (stageFilter !== 'all' && t.stageId !== stageFilter) return false;
+      if (stageFilter === '__backlog__') {
+        if (t.stageId && stageMap.has(t.stageId)) return false;
+      } else if (stageFilter !== 'all' && t.stageId !== stageFilter) {
+        return false;
+      }
       if (milestoneFilter === '__none__' && t.milestoneId !== null) return false;
       if (
         milestoneFilter !== 'all' &&
@@ -127,7 +131,8 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
     }
 
     if (groupBy === 'stage') {
-      return stages
+      const backlog = processedTasks.filter((t) => !t.stageId || !stageMap.has(t.stageId));
+      const staged = stages
         .map((s) => ({
           id: s.id,
           title: s.name,
@@ -138,6 +143,16 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
           tasks: processedTasks.filter((t) => t.stageId === s.id),
         }))
         .filter((g) => g.tasks.length > 0);
+      if (backlog.length > 0) {
+        staged.unshift({
+          id: '__backlog__',
+          title: 'In Backlog',
+          description: 'Unstaged tasks waiting to be moved onto your Kanban board.',
+          dotClass: 'bg-slate-400',
+          tasks: backlog,
+        });
+      }
+      return staged;
     }
 
     if (groupBy === 'milestone') {
@@ -412,10 +427,15 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
             </span>
           )}
 
-          {stage && (
+          {stage ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
               <span className={cn('h-1.5 w-1.5 rounded-full', getStageDotClass(stage.color))} />
               {stage.name}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              <span className="h-1.5 w-1.5 rounded-full border border-muted-foreground/70" />
+              Backlog
             </span>
           )}
         </div>
@@ -532,6 +552,7 @@ export function TaskListView({ tasks, onSelectTask }: TaskListViewProps) {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">All stages</SelectItem>
+                        <SelectItem value="__backlog__">In Backlog (No Stage)</SelectItem>
                         {stages.map((s) => (
                           <SelectItem key={s.id} value={s.id}>
                             {s.name}

@@ -167,10 +167,15 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
               <CheckCircle2 className="h-3.5 w-3.5" />
               {isDone ? 'Completed' : 'Mark complete'}
             </button>
-            {currentStage && (
+            {currentStage ? (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                 <span className={cn('h-2 w-2 rounded-full', getStageDotClass(currentStage.color))} />
                 {currentStage.name}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                <span className="h-2 w-2 rounded-full border border-dashed border-muted-foreground" />
+                In Backlog
               </span>
             )}
           </div>
@@ -206,12 +211,14 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
                 Stage
               </label>
               <Select
-                value={stageId}
+                value={stageId || '__backlog__'}
                 onValueChange={(val) => {
-                  const targetStage = stages.find((s) => s.id === val);
-                  setStageId(val);
+                  const nextStageId = val === '__backlog__' ? '' : val;
+                  const targetStage = stages.find((s) => s.id === nextStageId);
+                  setStageId(nextStageId);
                   persist({
-                    stageId: val,
+                    stageId: nextStageId,
+                    subBucketId: targetStage?.subBuckets?.[0]?.id ?? null,
                     completedAt: targetStage?.isCompleted ? new Date().toISOString() : null,
                   });
                 }}
@@ -220,6 +227,12 @@ export function TaskDetailSheet({ task, onClose }: TaskDetailSheetProps) {
                   <SelectValue placeholder="Select stage" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="__backlog__">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full border border-dashed border-muted-foreground" />
+                      In Backlog (No Stage)
+                    </span>
+                  </SelectItem>
                   {stages.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
                       <span className="inline-flex items-center gap-2">

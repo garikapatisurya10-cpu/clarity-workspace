@@ -17,7 +17,8 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Calendar, CheckCircle2, ChevronDown, ChevronRight, ListChecks, Plus } from 'lucide-react';
+import { Calendar, CheckCircle2, ChevronDown, ChevronRight, Inbox, ListChecks, Plus } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
 import { useFeedbackBurst } from '@/components/shared/FeedbackBurst';
@@ -497,6 +498,24 @@ export function TaskKanbanView({
   const [overStageId, setOverStageId] = useState<string | null>(null);
   const [recentlyMovedId, setRecentlyMovedId] = useState<string | null>(null);
   const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>({});
+  // Hidden by default so Backlog tasks never crowd the Kanban board unless explicitly opened
+  const [showBacklog, setShowBacklog] = useState(false);
+
+  const stageIdSet = useMemo(() => new Set(stages.map((s) => s.id)), [stages]);
+  const backlogTasks = useMemo(
+    () => tasks.filter((t) => !t.stageId || !stageIdSet.has(t.stageId)),
+    [tasks, stageIdSet],
+  );
+  const backlogVirtualStage: KanbanStage = useMemo(
+    () => ({
+      id: '__backlog__',
+      name: 'In Backlog',
+      color: 'slate',
+      order: -1,
+      isCompleted: false,
+    }),
+    [],
+  );
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -606,15 +625,17 @@ export function TaskKanbanView({
     const { destinationStageId, destinationMilestoneId, destinationSubBucketId } = parseDropTarget(
       String(over.id),
     );
-    if (!destinationStageId) return;
+    if (destinationStageId === null) return;
 
-    const destStage = stages.find((s) => s.id === destinationStageId);
+    const isBacklogTarget = destinationStageId === '__backlog__' || destinationStageId === '';
+    const resolvedStageId = isBacklogTarget ? '' : destinationStageId;
+    const destStage = isBacklogTarget ? null : stages.find((s) => s.id === resolvedStageId) ?? null;
     const resolvedBucketId =
       destStage?.subBuckets && destStage.subBuckets.length > 0
         ? destinationSubBucketId ?? destStage.subBuckets[0].id
         : null;
 
-    const stageChanged = destinationStageId !== draggedTask.stageId;
+    const stageChanged = resolvedStageId !== (draggedTask.stageId ?? '');
     const bucketChanged = (resolvedBucketId ?? null) !== (draggedTask.subBucketId ?? null);
     const milestoneChanged =
       destinationMilestoneId !== undefined && destinationMilestoneId !== draggedTask.milestoneId;
@@ -634,7 +655,7 @@ export function TaskKanbanView({
 
     await saveTask({
       ...draggedTask,
-      stageId: destinationStageId,
+      stageId: resolvedStageId,
       subBucketId: resolvedBucketId,
       milestoneId:
         destinationMilestoneId !== undefined ? destinationMilestoneId : draggedTask.milestoneId,
@@ -642,29 +663,32 @@ export function TaskKanbanView({
       updatedAt: now,
     });
 
-    if (destStage) {
-      if (destStage.isCompleted && stageChanged) {
-        triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task Completed' });
-      }
-      const bucketName = resolvedBucketId
-        ? destStage.subBuckets?.find((b) => b.id === resolvedBucketId)?.name
-        : null;
-      toast.success(bucketName ? `Moved to ${destStage.name} · ${bucketName}` : `Moved to ${destStage.name}`, {
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            void saveTask({
-              ...draggedTask,
-              stageId: prevStageId,
-              subBucketId: prevBucketId,
-              milestoneId: prevMilestoneId,
-              completedAt: prevCompletedAt,
-              updatedAt: new Date().toISOString(),
-            });
-          },
-        },
-      });
+    if (destStage?.isCompleted && stageChanged) {
+      triggerFeedback({ kind: 'celebrate', color: '#1e3a8a', label: 'Task Completed' });
     }
+    const bucketName = resolvedBucketId
+      ? destStage?.subBuckets?.find((b) => b.id === resolvedBucketId)?.name
+      : null;
+    const destLabel = isBacklogTarget
+      ? 'In Backlog'
+      : bucketName
+        ? `${destStage?.name} · ${bucketName}`
+        : destStage?.name ?? 'stage';
+    toast.success(`Moved to ${destLabel}`, {
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          void saveTask({
+            ...draggedTask,
+            stageId: prevStageId,
+            subBucketId: prevBucketId,
+            milestoneId: prevMilestoneId,
+            completedAt: prevCompletedAt,
+            updatedAt: new Date().toISOString(),
+          });
+        },
+      },
+    });
   };
 
   const handleRenameBucket = async (stage: KanbanStage, bucketId: string, nextName: string) => {
@@ -688,8 +712,63 @@ export function TaskKanbanView({
       }}
       onDragEnd={handleDragEnd}
     >
+      {/* Quiet Collapsible "In Backlog" Drawer Toggle (hidden by default so Kanban stays uncluttered) */}
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setShowBacklog((s) => !s)}
+          aria-expanded={showBacklog}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer',
+            showBacklog
+              ? 'border-foreground/25 bg-secondary text-foreground shadow-2xs'
+              : 'border-dashed border-border/90 bg-card/60 text-muted-foreground hover:border-foreground/25 hover:bg-card hover:text-foreground',
+          )}
+        >
+          <Inbox className="h-3.5 w-3.5" />
+          <span>In Backlog</span>
+          <span className="rounded-full bg-foreground/8 px-1.5 py-0.2 text-[10.5px] font-bold tabular-nums">
+            {backlogTasks.length}
+          </span>
+          {showBacklog ? (
+            <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 opacity-70" />
+          )}
+        </button>
+      </div>
+
       {!groupByMilestone ? (
         <div className="flex w-full items-start gap-4 pb-10 pt-1">
+          <AnimatePresence initial={false}>
+            {showBacklog && (
+              <motion.div
+                key="backlog-column"
+                initial={{ opacity: 0, x: -16 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -16 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="flex min-w-[272px] flex-1"
+              >
+                <KanbanColumn
+                  droppableId="stage:__backlog__"
+                  stage={backlogVirtualStage}
+                  tasks={backlogTasks}
+                  isDraggingAny={Boolean(activeTaskId)}
+                  isHighlighted={Boolean(
+                    activeTaskId && overStageId === '__backlog__' && Boolean(activeTask?.stageId),
+                  )}
+                  milestoneMap={milestoneMap}
+                  eventMap={eventMap}
+                  milestoneParentEventMap={milestoneParentEventMap}
+                  recentlyMovedId={recentlyMovedId}
+                  onSelectTask={onSelectTask}
+                  onQuickAdd={() => onQuickAddInStage('', null, null)}
+                  onRenameBucket={() => {}}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
           {stages.map((stage) => (
             <KanbanColumn
               key={stage.id}
@@ -747,6 +826,24 @@ export function TaskKanbanView({
 
                 {!isCollapsed && (
                   <div className="flex w-full items-start gap-4 pb-2 pt-0.5">
+                    {showBacklog && (
+                      <KanbanColumn
+                        droppableId={`lane:${lane.id}:stage:__backlog__`}
+                        stage={backlogVirtualStage}
+                        tasks={lane.items.filter((t) => !t.stageId || !stageIdSet.has(t.stageId))}
+                        isDraggingAny={Boolean(activeTaskId)}
+                        isHighlighted={Boolean(
+                          activeTaskId && overStageId === '__backlog__' && Boolean(activeTask?.stageId),
+                        )}
+                        milestoneMap={milestoneMap}
+                        eventMap={eventMap}
+                        milestoneParentEventMap={milestoneParentEventMap}
+                        recentlyMovedId={recentlyMovedId}
+                        onSelectTask={onSelectTask}
+                        onQuickAdd={() => onQuickAddInStage('', lane.milestoneId, null)}
+                        onRenameBucket={() => {}}
+                      />
+                    )}
                     {stages.map((stage) => (
                       <KanbanColumn
                         key={`${lane.id}-${stage.id}`}
@@ -779,12 +876,12 @@ export function TaskKanbanView({
       )}
 
       <DragOverlay dropAnimation={null}>
-        {activeTask && activeStage ? (
+        {activeTask ? (
           <div className="w-[274px]">
             <KanbanCard
               task={activeTask}
-              isDone={activeStage.isCompleted}
-              colorToken={getStageColorToken(activeStage.color)}
+              isDone={activeStage?.isCompleted ?? false}
+              colorToken={getStageColorToken(activeStage?.color ?? 'slate')}
               milestoneTitle={
                 activeTask.milestoneId ? milestoneMap.get(activeTask.milestoneId) : undefined
               }

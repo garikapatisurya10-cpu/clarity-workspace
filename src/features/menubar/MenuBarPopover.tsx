@@ -882,7 +882,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
   const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = quickTask.trim();
-    if (!trimmed || !openStage) return;
+    if (!trimmed) return;
     const now = new Date().toISOString();
     await saveTask({
       id: createId(),
@@ -890,7 +890,8 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
       description: '',
       subtasks: [],
       dueDate: null,
-      stageId: openStage.id,
+      stageId: '',
+      subBucketId: null,
       order: tasks.length,
       milestoneId: null,
       completedAt: null,
@@ -898,7 +899,7 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
       updatedAt: now,
     });
     setQuickTask('');
-    toast.success('Task added');
+    toast.success('Added to Backlog');
   };
 
   const handleToggleTaskComplete = async (taskId: string) => {
@@ -1223,9 +1224,13 @@ export function MenuBarPopover({ standalone = false, onClose }: MenuBarPopoverPr
                                 <span className="flex-1 truncate text-xs font-medium text-foreground">
                                   {task.title}
                                 </span>
-                                {stage && (
+                                {stage ? (
                                   <span className="hidden shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground sm:inline-block">
                                     {stage.name}
+                                  </span>
+                                ) : (
+                                  <span className="hidden shrink-0 rounded-full border border-dashed border-border px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground/80 sm:inline-block">
+                                    Backlog
                                   </span>
                                 )}
                                 {task.dueDate && (

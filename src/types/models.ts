@@ -1,3 +1,5 @@
+export const BACKLOG_STAGE_ID = '';
+
 export interface KanbanSubBucket {
   id: string;
   name: string;

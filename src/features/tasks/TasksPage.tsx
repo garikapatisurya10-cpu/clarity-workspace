@@ -35,7 +35,8 @@ export function TasksPage() {
   ) => {
     const trimmed = title.trim();
     if (!trimmed) return;
-    const defaultStageId = stageId ?? stages[0]?.id ?? 'stage-todo';
+    // Quick-added tasks without an explicit Kanban stage go to In Backlog ('') so they don't crowd Kanban
+    const targetStageId = stageId ?? '';
     const linkedMs = milestoneId ? milestones.find((m) => m.id === milestoneId) : null;
     const now = new Date().toISOString();
     const nextTask: Task = {
@@ -44,7 +45,7 @@ export function TasksPage() {
       description: '',
       subtasks: [],
       dueDate: null,
-      stageId: defaultStageId,
+      stageId: targetStageId,
       subBucketId: subBucketId ?? null,
       order: tasks.length,
       milestoneId: milestoneId ?? null,
@@ -54,7 +55,7 @@ export function TasksPage() {
       updatedAt: now,
     };
     await saveTask(nextTask);
-    toast.success('Task added');
+    toast.success(targetStageId ? 'Task added' : 'Added to Backlog');
     return nextTask;
   };
 
