@@ -24,6 +24,7 @@ import {
   HomeIcon,
   MilestonesIcon,
   ScratchbookIcon,
+  SummaryIcon,
   TasksIcon,
 } from '@/components/brand/SectionIcons';
 import { SECTION_THEMES } from '@/lib/sectionThemes';
@@ -42,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'habits', label: 'Habits', shortLabel: 'Habits', icon: HabitsIcon },
   { id: 'milestones', label: 'Milestones', shortLabel: 'Goals', icon: MilestonesIcon },
   { id: 'events', label: 'Events', shortLabel: 'Events', icon: EventsIcon },
+  { id: 'summary', label: 'Summary', shortLabel: 'Brief', icon: SummaryIcon },
   { id: 'scratchbook', label: 'Scratchbook', shortLabel: 'Notes', icon: ScratchbookIcon },
 ];
 
@@ -85,6 +87,8 @@ export function AppShell({
   });
 
   const activeTheme = SECTION_THEMES[activeSection];
+  const visibleNavItems =
+    activeSpace === 'work' ? NAV_ITEMS : NAV_ITEMS.filter((i) => i.id !== 'summary');
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -188,7 +192,7 @@ export function AppShell({
         )}
 
         <nav className="flex-1 space-y-1 overflow-y-auto overscroll-contain px-2.5 py-2">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
             const itemTheme = SECTION_THEMES[item.id];
@@ -493,14 +497,15 @@ export function AppShell({
         </motion.div>
       </main>
 
-      {/* Mobile Bottom Tab Bar (7 color-led tabs) */}
+      {/* Mobile Bottom Tab Bar */}
       <nav
         className={cn(
-          'pb-safe grid grid-cols-7 border-t border-border px-0.5 pt-1 backdrop-blur-xl transition-colors duration-300 md:hidden',
+          'pb-safe grid border-t border-border px-0.5 pt-1 backdrop-blur-xl transition-colors duration-300 md:hidden',
+          visibleNavItems.length === 7 ? 'grid-cols-7' : 'grid-cols-6',
           activeTheme.sidebarBgClass,
         )}
       >
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const Icon = item.icon;
           const active = activeSection === item.id;
           const itemTheme = SECTION_THEMES[item.id];

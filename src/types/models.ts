@@ -117,5 +117,84 @@ export type AppSection =
   | 'habits'
   | 'milestones'
   | 'events'
+  | 'summary'
   | 'time'
   | 'scratchbook';
+
+export interface MorningBriefBySource {
+  email?: number | null;
+  teams?: number | null;
+  meetings?: number | null;
+  whatsapp?: number | null;
+  calendar_prep?: number | null;
+  [key: string]: number | null | undefined;
+}
+
+export interface MorningBriefRunSummary {
+  date: string; // YYYY-MM-DD (IST)
+  weekday: string;
+  file: string; // morning-brief_YYYY-MM-DD.html
+  generated_at: string;
+  artifact_url?: string;
+  headline: string;
+  needs_attention: number;
+  by_source: MorningBriefBySource;
+  sections: string[];
+}
+
+export interface MorningBriefManifest {
+  schema: string;
+  folder?: string;
+  updated_at: string;
+  runs: MorningBriefRunSummary[];
+}
+
+export interface MorningBriefLink {
+  text: string;
+  href: string;
+}
+
+export interface MorningBriefItem {
+  rank?: number;
+  title?: string;
+  source_line?: string;
+  text?: string;
+  sources?: string[];
+  follow_up_count?: number | null;
+  links?: MorningBriefLink[];
+  // Table fields (whatsapp_open_asks / whatsapp_older_asks)
+  date?: string;
+  group?: string;
+  who_asked?: string;
+  ask?: string;
+}
+
+export interface MorningBriefSection {
+  id: string;
+  title: string;
+  item_count: number;
+  items: MorningBriefItem[];
+}
+
+export interface MorningBriefDayAct {
+  time: string;
+  text: string;
+}
+
+export interface MorningBriefData {
+  schema?: string;
+  date: string;
+  weekday: string;
+  timezone?: string;
+  generated_at: string;
+  artifact_url?: string;
+  headline: string;
+  counts?: {
+    needs_attention?: number;
+    by_source?: MorningBriefBySource;
+    summary_line?: string;
+  };
+  notes?: string[];
+  day_acts?: MorningBriefDayAct[];
+  sections: MorningBriefSection[];
+}

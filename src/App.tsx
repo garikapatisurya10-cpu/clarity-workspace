@@ -14,6 +14,7 @@ import { MilestonesPage } from '@/features/milestones/MilestonesPage';
 import { MilestoneDetailPage } from '@/features/milestones/MilestoneDetailPage';
 import { EventsPage } from '@/features/events/EventsPage';
 import { EventDetailPage } from '@/features/events/EventDetailPage';
+import { SummaryPage } from '@/features/summary/SummaryPage';
 import { ScratchbookPage } from '@/features/scratchbook/ScratchbookPage';
 import { MenuBarPopover } from '@/features/menubar/MenuBarPopover';
 import { SpacePinPrompt } from '@/components/settings/SpacePinPrompt';
@@ -22,8 +23,15 @@ import type { AppSection } from '@/types/models';
 function WorkspaceApp() {
   const { ready } = useWorkspace();
   const { resolvedTheme } = useTheme();
-  const { preferences } = usePreferences();
+  const { preferences, activeSpace } = usePreferences();
   const [section, setSection] = useState<AppSection>('home');
+
+  // Summary is scoped to Work space for now; cleanly redirect if user switches to Personal
+  useEffect(() => {
+    if (activeSpace !== 'work' && section === 'summary') {
+      setSection('home');
+    }
+  }, [activeSpace, section]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedMilestoneId, setSelectedMilestoneId] = useState<string | null>(null);
   const [menuBarOpen, setMenuBarOpen] = useState(false);
@@ -121,6 +129,7 @@ function WorkspaceApp() {
           ) : (
             <EventsPage onOpenEvent={openEventDetail} />
           ))}
+        {section === 'summary' && <SummaryPage />}
         {(section === 'scratchbook' || section === 'time') && <ScratchbookPage />}
       </AppShell>
 

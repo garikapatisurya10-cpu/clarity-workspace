@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FolderOpen,
   KeyRound,
   Loader2,
   Lock,
@@ -38,6 +39,7 @@ import { useWorkspace } from '@/data/DataProvider';
 import { workRepository } from '@/data/indexedDbRepository';
 import { exportBackupAsJson, exportTasksAsCsv } from '@/lib/exportUtils';
 import { detectLocalLlm, type LocalLlmStatus } from '@/lib/smartNotes';
+import { pickMorningBriefsFolderNative, SUGGESTED_BRIEF_FOLDER } from '@/lib/morningBriefs';
 import type { BackupPayload } from '@/types/models';
 import { cn } from '@/lib/utils';
 
@@ -571,6 +573,51 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                   </div>
                 </form>
               )}
+            </div>
+          )}
+
+          {/* Morning Briefs Source Folder (Work Summary — non-hardcoded, future cloud-ready) */}
+          {preferences.workProfileEnabled && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Summary · Morning Briefs Folder
+                </label>
+                {isDesktopApp && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        const chosen = await pickMorningBriefsFolderNative();
+                        if (chosen) {
+                          updatePreferences({ morningBriefsFolder: chosen });
+                          toast.success('Morning Briefs folder updated');
+                        }
+                      } catch {
+                        toast.error('Could not open folder picker');
+                      }
+                    }}
+                    className="h-7 rounded-lg px-2.5 text-[11px] font-semibold"
+                  >
+                    <FolderOpen className="h-3 w-3" />
+                    Browse...
+                  </Button>
+                )}
+              </div>
+              <Input
+                value={preferences.morningBriefsFolder}
+                onChange={(e) => updatePreferences({ morningBriefsFolder: e.target.value })}
+                placeholder={SUGGESTED_BRIEF_FOLDER}
+                aria-label="Morning Briefs folder path"
+                className="h-9 rounded-xl font-mono text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Read-only folder containing <code>manifest.json</code> and{' '}
+                <code>morning-brief_YYYY-MM-DD.html</code> files.
+              </p>
             </div>
           )}
 

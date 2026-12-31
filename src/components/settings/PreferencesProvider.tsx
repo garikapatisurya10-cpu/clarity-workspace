@@ -13,6 +13,7 @@ export interface AppPreferences {
   masterPin: string;
   personalPin: string;
   workPin: string;
+  morningBriefsFolder: string;
 }
 
 const PREFS_KEY = 'clarity-preferences';
@@ -30,6 +31,7 @@ const DEFAULT_PREFS: AppPreferences = {
   masterPin: '',
   personalPin: '',
   workPin: '',
+  morningBriefsFolder: '',
 };
 
 interface PreferencesContextValue {
@@ -79,6 +81,8 @@ function loadPreferences(): AppPreferences {
       masterPin: typeof parsed.masterPin === 'string' ? parsed.masterPin : '',
       personalPin: typeof parsed.personalPin === 'string' ? parsed.personalPin : '',
       workPin: typeof parsed.workPin === 'string' ? parsed.workPin : '',
+      morningBriefsFolder:
+        typeof parsed.morningBriefsFolder === 'string' ? parsed.morningBriefsFolder : '',
     };
   } catch {
     return DEFAULT_PREFS;

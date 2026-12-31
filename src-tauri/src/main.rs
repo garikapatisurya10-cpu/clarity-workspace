@@ -976,6 +976,123 @@ async fn ocr_image_base64(base64_image: String) -> Result<String, String> {
     }
 }
 
+fn expand_home_path(raw: &str) -> std::path::PathBuf {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Ok(home) = std::env::var("HOME") {
+            return std::path::PathBuf::from(home).join(rest);
+        }
+    } else if trimmed == "~" {
+        if let Ok(home) = std::env::var("HOME") {
+            return std::path::PathBuf::from(home);
+        }
+    }
+    std::path::PathBuf::from(trimmed)
+}
+
+fn is_safe_brief_filename(name: &str) -> bool {
+    if name.contains('/') || name.contains('\\') || name.contains("..") {
+        return false;
+    }
+    name.starts_with("morning-brief_") && name.ends_with(".html") && name.len() <= 64
+}
+
+fn extract_brief_data_json(html: &str) -> Result<String, String> {
+    let marker = "id=\"brief-data\"";
+    let start_idx = html
+        .find(marker)
+        .ok_or_else(|| "This HTML file does not contain a `brief-data` JSON block.".to_string())?;
+    let after_marker = &html[start_idx + marker.len()..];
+    let gt_idx = after_marker
+        .find('>')
+        .ok_or_else(|| "Malformed `brief-data` script tag.".to_string())?;
+    let body = &after_marker[gt_idx + 1..];
+    let end_idx = body
+        .find("</script>")
+        .ok_or_else(|| "Unterminated `brief-data` script tag.".to_string())?;
+    let raw_json = body[..end_idx].trim().replace("<\\/", "</");
+    Ok(raw_json)
+}
+
+#[tauri::command]
+async fn list_morning_briefs(folder_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = expand_home_path(&folder_path);
+        if !dir.exists() || !dir.is_dir() {
+            return Err(format!(
+                "Morning Briefs folder not found at \"{}\". Update the folder path in Settings.",
+                dir.display()
+            ));
+        }
+        let manifest_path = dir.join("manifest.json");
+        if !manifest_path.exists() {
+            return Err(format!(
+                "No manifest.json found in \"{}\". Make sure you selected the Morning Briefs folder.",
+                dir.display()
+            ));
+        }
+        std::fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("Could not read manifest.json: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn read_morning_brief(folder_path: String, file_name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !is_safe_brief_filename(&file_name) {
+            return Err("Invalid brief filename.".into());
+        }
+        let dir = expand_home_path(&folder_path);
+        let file_path = dir.join(&file_name);
+        if !file_path.exists() {
+            return Err(format!("Brief file \"{file_name}\" was not found in the folder."));
+        }
+        let html = std::fs::read_to_string(&file_path)
+            .map_err(|e| format!("Could not read {file_name}: {e}"))?;
+        extract_brief_data_json(&html)
+    })
+    .await
+    .map_err(|e| format!("Task error: {e}"))?
+}
+
+#[tauri::command]
+async fn pick_morning_briefs_folder() -> Result<Option<String>, String> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        return Err("Folder picker is available in the macOS desktop app.".into());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let output = std::process::Command::new("/usr/bin/osascript")
+                .args([
+                    "-e",
+                    "POSIX path of (choose folder with prompt \"Select your Morning Briefs folder\")",
+                ])
+                .output()
+                .map_err(|e| format!("Could not open folder picker: {e}"))?;
+            if !output.status.success() {
+                // User cancelled dialog
+                return Ok(None);
+            }
+            let path = String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .trim_end_matches('/')
+                .to_string();
+            if path.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(path))
+            }
+        })
+        .await
+        .map_err(|e| format!("Folder picker error: {e}"))?
+    }
+}
+
 fn open_menubar_smart_notes(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("menubar") {
         let _ = win.emit("menubar-open-smart-notes", ());
@@ -999,7 +1116,10 @@ fn main() {
             detect_local_llm,
             ask_local_llm,
             ocr_clipboard_image,
-            ocr_image_base64
+            ocr_image_base64,
+            list_morning_briefs,
+            read_morning_brief,
+            pick_morning_briefs_folder
         ])
         .setup(|app| {
             // Register global shortcut Option+C (Alt+C) to open Menu Bar directly to Smart Notes

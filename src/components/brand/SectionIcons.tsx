@@ -222,6 +222,42 @@ export function EventsIcon({ className, active, inverted }: IconProps) {
   );
 }
 
+/** Summary — Editorial morning brief newspaper/digest page (Deep Midnight Indigo) */
+export function SummaryIcon({ className, active, inverted }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={cn('h-4 w-4 shrink-0', className)}>
+      <rect
+        x="3.5"
+        y="3.5"
+        width="17"
+        height="17"
+        rx="3.5"
+        className={cn(
+          'transition-colors',
+          inverted
+            ? 'fill-white/20 stroke-white'
+            : active
+              ? 'fill-[#2e2252]/22 stroke-[#2e2252] dark:fill-[#c4b5fd]/22 dark:stroke-[#c4b5fd]'
+              : 'fill-[#2e2252]/10 stroke-[#2e2252]/85 dark:fill-[#c4b5fd]/10 dark:stroke-[#c4b5fd]/80',
+        )}
+        strokeWidth="1.8"
+      />
+      <path
+        d="M7.5 8.5H16.5M7.5 12H16.5M7.5 15.5H12.5"
+        className={cn(
+          inverted
+            ? 'stroke-white'
+            : active
+              ? 'stroke-[#2e2252] dark:stroke-[#ddd6fe]'
+              : 'stroke-[#2e2252]/85 dark:stroke-[#c4b5fd]/80',
+        )}
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 /** Time — Classic horology pocket-watch dial with crown (Rich Espresso Brown) */
 export function TimeIcon({ className, active, inverted }: IconProps) {
   return (
