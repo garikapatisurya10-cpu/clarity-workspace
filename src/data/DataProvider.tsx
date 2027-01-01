@@ -99,8 +99,13 @@ export function DataProvider({
       await reloadAll();
       if (active) setReady(true);
     })();
+    const onCloudUpdated = () => {
+      if (active) void reloadAll();
+    };
+    window.addEventListener('clarity-cloud-updated', onCloudUpdated);
     return () => {
       active = false;
+      window.removeEventListener('clarity-cloud-updated', onCloudUpdated);
     };
   }, [repository, reloadAll]);
 

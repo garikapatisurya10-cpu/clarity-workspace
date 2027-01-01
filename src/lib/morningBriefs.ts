@@ -23,7 +23,7 @@ export function getTauriCore(): TauriCore | null {
  * such as Supabase, S3, or webhook feeds without rewriting Summary UI).
  */
 export interface BriefSource {
-  readonly kind: 'local-folder' | 'browser-import';
+  readonly kind: 'local-folder' | 'browser-import' | 'cloud';
   listRuns: () => Promise<MorningBriefManifest>;
   readBrief: (fileName: string) => Promise<MorningBriefData>;
 }

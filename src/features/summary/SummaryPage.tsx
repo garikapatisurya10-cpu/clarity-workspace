@@ -20,6 +20,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { useWorkspace } from '@/data/DataProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
+import { useCloudSync } from '@/components/auth/CloudSyncProvider';
 import { SectionHeaderBand } from '@/components/shared/SectionHeaderBand';
 import { SummaryIcon } from '@/components/brand/SectionIcons';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,7 @@ import {
   pickMorningBriefsFolderNative,
   SUGGESTED_BRIEF_FOLDER,
 } from '@/lib/morningBriefs';
+import { createCloudBriefSource, syncMorningBriefToCloud } from '@/lib/cloudBriefs';
 import { cn, createId } from '@/lib/utils';
 import type {
   MorningBriefData,
@@ -181,6 +183,7 @@ function BriefItemContextMenu({
 export function SummaryPage() {
   const { tasks, stages, saveTask } = useWorkspace();
   const { preferences, updatePreferences } = usePreferences();
+  const { user: cloudUser, isOnline } = useCloudSync();
   const isDesktopApp = Boolean(getTauriCore());
   const folderPath = preferences.morningBriefsFolder.trim();
 
@@ -245,6 +248,9 @@ export function SummaryPage() {
         const loaded = await source.readBrief(targetFile);
         setBrief(loaded);
 
+        // Silently mirror loaded local brief to Supabase so iPhone & Windows can read it too
+        void syncMorningBriefToCloud(loaded, targetFile);
+
         if (shouldAutoAdvance) {
           toast.success(`Updated to latest brief (${formatBriefDateLabel(latest.date, latest.weekday)})`);
         }
@@ -263,12 +269,43 @@ export function SummaryPage() {
     [isDesktopApp, folderPath, selectedFile],
   );
 
-  // Initial load when folderPath changes
+  const loadCloudBriefs = useCallback(
+    async (explicitFile?: string | null, silent = false) => {
+      if (!cloudUser || !isOnline) return;
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const source = createCloudBriefSource();
+        const mf = await source.listRuns();
+        if (mf.runs.length === 0) return;
+        setManifest(mf);
+        const targetFile =
+          explicitFile ??
+          (selectedFile && mf.runs.some((r) => r.file === selectedFile)
+            ? selectedFile
+            : mf.runs[0].file);
+        setSelectedFile(targetFile);
+        const loaded = await source.readBrief(targetFile);
+        setBrief(loaded);
+      } catch (err) {
+        if (!silent) {
+          setError(err instanceof Error ? err.message : 'Could not load cloud Morning Briefs.');
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [cloudUser, isOnline, selectedFile],
+  );
+
+  // Initial load when folderPath changes (desktop) or from Supabase Cloud (iPhone / Windows PWA)
   useEffect(() => {
     if (isDesktopApp && folderPath) {
       void loadLocalBriefs(null, false);
+    } else if (cloudUser && isOnline) {
+      void loadCloudBriefs(null, false);
     }
-  }, [isDesktopApp, folderPath]);
+  }, [isDesktopApp, folderPath, cloudUser, isOnline]);
 
   // Lightweight auto-refresh on window focus & 5-min visibility-aware interval (0 idle CPU)
   useEffect(() => {
@@ -294,6 +331,8 @@ export function SummaryPage() {
       await loadLocalBriefs(fileName, false);
     } else if (browserBriefs[fileName]) {
       setBrief(browserBriefs[fileName]);
+    } else if (cloudUser && isOnline) {
+      await loadCloudBriefs(fileName, false);
     }
   };
 
@@ -310,6 +349,7 @@ export function SummaryPage() {
         const text = await file.text();
         const parsed = parseBriefHtmlJson(text);
         nextMap[file.name] = parsed;
+        void syncMorningBriefToCloud(parsed, file.name);
         const summary: MorningBriefRunSummary = {
           date: parsed.date,
           weekday: parsed.weekday,

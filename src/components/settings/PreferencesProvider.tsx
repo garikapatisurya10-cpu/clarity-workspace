@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { hashPin, isHashedPin, verifyPin } from '@/lib/pinSecurity';
 
 export type WorkspaceSpace = 'personal' | 'work';
 
@@ -41,7 +42,7 @@ interface PreferencesContextValue {
   setActiveSpace: (space: WorkspaceSpace) => void;
   pendingSpaceSwitch: WorkspaceSpace | null;
   requestSpaceSwitch: (space: WorkspaceSpace) => void;
-  confirmSpaceSwitch: (pin: string) => boolean;
+  confirmSpaceSwitch: (pin: string) => Promise<boolean>;
   cancelSpaceSwitch: () => void;
 }
 
@@ -203,7 +204,7 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   );
 
   const confirmSpaceSwitch = useCallback(
-    (pin: string): boolean => {
+    async (pin: string): Promise<boolean> => {
       if (!pendingSpaceSwitch) return false;
       const clean = pin.trim();
       const requiredPin =
@@ -211,7 +212,27 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
           ? preferences.personalPin.trim()
           : preferences.workPin.trim();
       const masterPin = preferences.masterPin.trim();
-      if (clean === requiredPin || (masterPin && clean === masterPin)) {
+
+      const [matchesSpace, matchesMaster] = await Promise.all([
+        verifyPin(clean, requiredPin),
+        masterPin ? verifyPin(clean, masterPin) : Promise.resolve(false),
+      ]);
+
+      if (matchesSpace || matchesMaster) {
+        // Transparently upgrade any legacy plaintext PINs to PBKDF2-SHA256 hashes
+        const patch: Partial<AppPreferences> = {};
+        if (requiredPin && !isHashedPin(requiredPin) && matchesSpace) {
+          const hashed = await hashPin(clean);
+          if (pendingSpaceSwitch === 'personal') patch.personalPin = hashed;
+          else patch.workPin = hashed;
+        }
+        if (masterPin && !isHashedPin(masterPin) && matchesMaster) {
+          patch.masterPin = await hashPin(clean);
+        }
+        if (Object.keys(patch).length > 0) {
+          updatePreferences(patch);
+        }
+
         const target = pendingSpaceSwitch;
         setPendingSpaceSwitch(null);
         setActiveSpace(target);
@@ -219,7 +240,14 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
       }
       return false;
     },
-    [pendingSpaceSwitch, preferences.personalPin, preferences.workPin, preferences.masterPin, setActiveSpace],
+    [
+      pendingSpaceSwitch,
+      preferences.personalPin,
+      preferences.workPin,
+      preferences.masterPin,
+      setActiveSpace,
+      updatePreferences,
+    ],
   );
 
   const cancelSpaceSwitch = useCallback(() => {

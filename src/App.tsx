@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { DataProvider, useWorkspace } from '@/data/DataProvider';
-import { getRepositoryForSpace } from '@/data/indexedDbRepository';
+import { getCloudBackedRepositoryForSpace } from '@/data/cloudBackedRepository';
+import { CloudSyncProvider } from '@/components/auth/CloudSyncProvider';
 import { ThemeProvider, useTheme } from '@/components/theme/ThemeProvider';
 import { PreferencesProvider, usePreferences } from '@/components/settings/PreferencesProvider';
 import { FeedbackBurstProvider } from '@/components/shared/FeedbackBurst';
@@ -162,7 +163,7 @@ function WorkspaceApp() {
 
 function ScopedWorkspace() {
   const { activeSpace } = usePreferences();
-  const repo = getRepositoryForSpace(activeSpace);
+  const repo = getCloudBackedRepositoryForSpace(activeSpace);
 
   return (
     <DataProvider repository={repo}>
@@ -176,9 +177,11 @@ function ScopedWorkspace() {
 export function App() {
   return (
     <ThemeProvider>
-      <PreferencesProvider>
-        <ScopedWorkspace />
-      </PreferencesProvider>
+      <CloudSyncProvider>
+        <PreferencesProvider>
+          <ScopedWorkspace />
+        </PreferencesProvider>
+      </CloudSyncProvider>
     </ThemeProvider>
   );
 }

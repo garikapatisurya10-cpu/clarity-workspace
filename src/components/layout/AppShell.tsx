@@ -15,6 +15,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { AppSection } from '@/types/models';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
+import { useCloudSync } from '@/components/auth/CloudSyncProvider';
 import { useWorkspace } from '@/data/DataProvider';
 import { SettingsDialog } from '@/components/settings/SettingsDialog';
 import { ClarityBrand } from '@/components/brand/ClarityLogo';
@@ -74,6 +75,7 @@ export function AppShell({
 }: AppShellProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const { preferences, activeSpace, requestSpaceSwitch } = usePreferences();
+  const cloud = useCloudSync();
   const { events, milestones } = useWorkspace();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [milestonesExpanded, setMilestonesExpanded] = useState(false);
@@ -417,12 +419,27 @@ export function AppShell({
               type="button"
               onClick={() => setSettingsOpen(true)}
               className={cn(
-                'rounded-xl p-2 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8 cursor-pointer',
+                'relative rounded-xl p-2 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/8 cursor-pointer',
                 collapsed && 'flex w-full justify-center',
               )}
-              title="Settings & Backup"
+              title={
+                cloud.user
+                  ? `Settings & Cloud Sync (${cloud.status}${cloud.pendingCount > 0 ? ` · ${cloud.pendingCount} queued` : ''})`
+                  : 'Settings & Cloud Sync'
+              }
             >
               <Settings className="h-4 w-4" />
+              {cloud.user && (
+                <span
+                  className={cn(
+                    'absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-background',
+                    cloud.status === 'synced' && 'bg-emerald-500',
+                    cloud.status === 'syncing' && 'animate-pulse bg-blue-500',
+                    cloud.status === 'offline' && 'bg-amber-500',
+                    cloud.status === 'error' && 'bg-red-500',
+                  )}
+                />
+              )}
             </button>
           </div>
         </div>

@@ -4,12 +4,15 @@ import {
   ArrowDownToLine,
   Briefcase,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Download,
   FileSpreadsheet,
   FolderOpen,
   KeyRound,
   Loader2,
   Lock,
+  LogOut,
   Monitor,
   Moon,
   PanelTop,
@@ -35,11 +38,13 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useTheme, type ThemeMode } from '@/components/theme/ThemeProvider';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
+import { useCloudSync } from '@/components/auth/CloudSyncProvider';
 import { useWorkspace } from '@/data/DataProvider';
 import { workRepository } from '@/data/indexedDbRepository';
 import { exportBackupAsJson, exportTasksAsCsv } from '@/lib/exportUtils';
 import { detectLocalLlm, type LocalLlmStatus } from '@/lib/smartNotes';
 import { pickMorningBriefsFolderNative, SUGGESTED_BRIEF_FOLDER } from '@/lib/morningBriefs';
+import { hashPin, isHashedPin, verifyPin } from '@/lib/pinSecurity';
 import type { BackupPayload } from '@/types/models';
 import { cn } from '@/lib/utils';
 
@@ -70,8 +75,14 @@ interface SettingsDialogProps {
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const { theme, setTheme } = useTheme();
   const { preferences, updatePreferences, activeSpace } = usePreferences();
+  const cloud = useCloudSync();
   const { exportAll, importAll } = useWorkspace();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authInfoMsg, setAuthInfoMsg] = useState<string | null>(null);
   const [confirmDisableWork, setConfirmDisableWork] = useState(false);
   const [confirmResetSpace, setConfirmResetSpace] = useState(false);
   const [updateState, setUpdateState] = useState<
@@ -102,7 +113,55 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     onOpenChange(nextOpen);
   };
 
-  const handleSetupMasterPin = (e: React.FormEvent) => {
+  const handleCloudAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authEmail.trim() || !authPassword) return;
+    setAuthBusy(true);
+    setAuthInfoMsg(null);
+    try {
+      if (authMode === 'signin') {
+        const res = await cloud.signIn(authEmail, authPassword);
+        if (res.error) {
+          toast.error(res.error);
+        } else {
+          setAuthPassword('');
+          toast.success('Signed in — syncing your local data safely to cloud');
+        }
+      } else {
+        const res = await cloud.signUp(authEmail, authPassword);
+        if (res.error) {
+          toast.error(res.error);
+        } else if (res.needsEmailConfirm) {
+          setAuthInfoMsg(
+            'Check your inbox to confirm your email, then sign in. Your local data remains completely safe.',
+          );
+          setAuthMode('signin');
+        } else {
+          setAuthPassword('');
+          toast.success('Account created — uploading your local workspace to cloud');
+        }
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleManualCloudSync = async () => {
+    const res = await cloud.syncNow();
+    if (res) {
+      toast.success(
+        res.uploaded > 0
+          ? `Cloud synced (${res.uploaded} item${res.uploaded === 1 ? '' : 's'} uploaded)`
+          : 'Cloud workspace is up to date',
+      );
+    } else if (!cloud.isOnline) {
+      toast.info('You are offline — changes are safely queued and will upload when back online');
+    } else if (cloud.lastError) {
+      toast.error(cloud.lastError);
+    }
+  };
+
+  const handleSetupMasterPin = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newMasterPin.replace(/\D/g, '');
     const conf = confirmMasterPin.replace(/\D/g, '');
@@ -114,24 +173,31 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
       toast.error('Master PINs do not match');
       return;
     }
-    updatePreferences({ masterPin: clean });
-    setDraftPersonalPin(preferences.personalPin);
-    setDraftWorkPin(preferences.workPin);
+    const hashed = await hashPin(clean);
+    updatePreferences({ masterPin: hashed });
+    setDraftPersonalPin(isHashedPin(preferences.personalPin) ? '' : preferences.personalPin);
+    setDraftWorkPin(isHashedPin(preferences.workPin) ? '' : preferences.workPin);
     setDraftNextMasterPin('');
     setNewMasterPin('');
     setConfirmMasterPin('');
     setPinVaultUnlocked(true);
-    toast.success('Master PIN set — you can now configure Space PINs');
+    toast.success('Master PIN set & hashed — you can now configure Space PINs');
   };
 
-  const handleUnlockPinVault = (e: React.FormEvent) => {
+  const handleUnlockPinVault = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (masterUnlockInput.trim() === preferences.masterPin.trim()) {
+    const ok = await verifyPin(masterUnlockInput, preferences.masterPin);
+    if (ok) {
+      // Transparently upgrade legacy plaintext master PIN
+      if (preferences.masterPin && !isHashedPin(preferences.masterPin)) {
+        const hashed = await hashPin(masterUnlockInput);
+        updatePreferences({ masterPin: hashed });
+      }
       setPinVaultUnlocked(true);
       setMasterUnlockInput('');
       setMasterUnlockError('');
-      setDraftPersonalPin(preferences.personalPin);
-      setDraftWorkPin(preferences.workPin);
+      setDraftPersonalPin(isHashedPin(preferences.personalPin) ? '' : preferences.personalPin);
+      setDraftWorkPin(isHashedPin(preferences.workPin) ? '' : preferences.workPin);
       setDraftNextMasterPin('');
     } else {
       setMasterUnlockError('Incorrect Master PIN');
@@ -139,7 +205,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
     }
   };
 
-  const handleSaveSpacePins = (e: React.FormEvent) => {
+  const handleSaveSpacePins = async (e: React.FormEvent) => {
     e.preventDefault();
     const pPin = draftPersonalPin.replace(/\D/g, '');
     const wPin = draftWorkPin.replace(/\D/g, '');
@@ -158,13 +224,21 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
       return;
     }
 
+    const [pHash, wHash, mHash] = await Promise.all([
+      pPin ? hashPin(pPin) : Promise.resolve(''),
+      wPin ? hashPin(wPin) : Promise.resolve(''),
+      mPin ? hashPin(mPin) : Promise.resolve(''),
+    ]);
+
     updatePreferences({
-      personalPin: pPin,
-      workPin: wPin,
-      ...(mPin ? { masterPin: mPin } : {}),
+      personalPin: pHash,
+      workPin: wHash,
+      ...(mHash ? { masterPin: mHash } : {}),
     });
+    setDraftPersonalPin('');
+    setDraftWorkPin('');
     setDraftNextMasterPin('');
-    toast.success('Space PIN settings saved');
+    toast.success('Space PIN settings saved securely (PBKDF2 hashed)');
   };
 
   const handleClearAllPins = () => {
@@ -357,6 +431,200 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
         </DialogHeader>
 
         <div className="space-y-5">
+          {/* Cloud Sync & Account (Offline-First Supabase) */}
+          {cloud.configured && (
+            <div className="space-y-3 rounded-xl border border-border bg-muted/25 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {cloud.isOnline ? (
+                    <Cloud className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <CloudOff className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  )}
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Cloud Sync (Offline-First)</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {cloud.user
+                        ? cloud.user.email
+                        : 'Works 100% offline. Sign in to sync Mac, Windows & iPhone.'}
+                    </p>
+                  </div>
+                </div>
+
+                {cloud.user && (
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                      cloud.status === 'synced' &&
+                        'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+                      cloud.status === 'syncing' &&
+                        'bg-blue-500/12 text-blue-700 dark:text-blue-300',
+                      cloud.status === 'offline' &&
+                        'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+                      cloud.status === 'error' && 'bg-red-500/12 text-red-700 dark:text-red-300',
+                    )}
+                  >
+                    {cloud.status === 'syncing' && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                    {cloud.status === 'synced'
+                      ? 'Synced'
+                      : cloud.status === 'syncing'
+                        ? 'Syncing'
+                        : cloud.status === 'offline'
+                          ? `Offline${cloud.pendingCount > 0 ? ` · ${cloud.pendingCount} queued` : ''}`
+                          : 'Retry needed'}
+                  </span>
+                )}
+              </div>
+
+              {cloud.user ? (
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      {cloud.lastSyncedAt
+                        ? `Last synced ${new Date(cloud.lastSyncedAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}`
+                        : 'Ready to sync'}
+                      {cloud.pendingCount > 0 ? ` · ${cloud.pendingCount} pending upload` : ''}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-emerald-700 dark:text-emerald-400">
+                      <ShieldCheck className="h-3 w-3" />
+                      RLS Protected
+                    </span>
+                  </div>
+
+                  {cloud.lastError && (
+                    <p className="rounded-lg bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-700 dark:text-red-300">
+                      {cloud.lastError}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleManualCloudSync()}
+                      disabled={cloud.status === 'syncing'}
+                      className="h-8 gap-1.5 rounded-lg text-xs"
+                    >
+                      <RefreshCw
+                        className={cn('h-3.5 w-3.5', cloud.status === 'syncing' && 'animate-spin')}
+                      />
+                      Sync Now
+                    </Button>
+
+                    {cloud.hasSafetySnapshot && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          void cloud.downloadSafetySnapshot().then((ok) => {
+                            if (ok) toast.success('Pre-sync safety backup downloaded');
+                          });
+                        }}
+                        className="h-8 gap-1.5 rounded-lg text-xs"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Pre-Sync Backup
+                      </Button>
+                    )}
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        void cloud.signOut().then(() => {
+                          toast.info('Signed out — your local data stays safe on this device');
+                        });
+                      }}
+                      className="ml-auto h-8 gap-1.5 rounded-lg text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      Sign out
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handleCloudAuthSubmit(e)} className="space-y-2.5 pt-1">
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-background/70 p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signin');
+                        setAuthInfoMsg(null);
+                      }}
+                      className={cn(
+                        'rounded-md py-1 transition-colors cursor-pointer',
+                        authMode === 'signin'
+                          ? 'bg-card text-foreground shadow-2xs'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signup');
+                        setAuthInfoMsg(null);
+                      }}
+                      className={cn(
+                        'rounded-md py-1 transition-colors cursor-pointer',
+                        authMode === 'signup'
+                          ? 'bg-card text-foreground shadow-2xs'
+                          : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Create Account
+                    </button>
+                  </div>
+
+                  <Input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
+                    placeholder="Email address"
+                    className="h-8.5 rounded-lg text-xs"
+                  />
+                  <Input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    placeholder={authMode === 'signup' ? 'Password (min 8 chars)' : 'Password'}
+                    className="h-8.5 rounded-lg text-xs"
+                  />
+
+                  {authInfoMsg && (
+                    <p className="rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+                      {authInfoMsg}
+                    </p>
+                  )}
+
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={authBusy}
+                    className="h-8.5 w-full rounded-lg text-xs font-semibold"
+                  >
+                    {authBusy && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                    {authMode === 'signin' ? 'Sign In & Sync Safely' : 'Create Cloud Account'}
+                  </Button>
+                  <p className="text-[10.5px] leading-relaxed text-muted-foreground">
+                    Zero-data-loss migration: existing local data on this device is snapshotted and
+                    uploaded to cloud first before merging.
+                  </p>
+                </form>
+              )}
+            </div>
+          )}
+
           {/* Profile & Workspace Preferences */}
           <div className="space-y-3.5">
             <div className="space-y-1.5">

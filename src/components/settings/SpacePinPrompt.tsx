@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { usePreferences } from '@/components/settings/PreferencesProvider';
+import { isHashedPin } from '@/lib/pinSecurity';
 
 interface SpacePinPromptProps {
   /** Renders as an in-panel glass overlay for the compact Menu Bar popover */
@@ -26,10 +27,11 @@ export function SpacePinPrompt({ inline = false }: SpacePinPromptProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const targetLabel = pendingSpaceSwitch === 'work' ? 'Work' : 'Personal';
-  const expectedLength =
+  const storedTargetPin =
     pendingSpaceSwitch === 'work'
-      ? preferences.workPin.trim().length
-      : preferences.personalPin.trim().length;
+      ? preferences.workPin.trim()
+      : preferences.personalPin.trim();
+  const expectedLength = !isHashedPin(storedTargetPin) ? storedTargetPin.length : 0;
 
   useEffect(() => {
     if (pendingSpaceSwitch) {
@@ -39,8 +41,8 @@ export function SpacePinPrompt({ inline = false }: SpacePinPromptProps) {
     }
   }, [pendingSpaceSwitch]);
 
-  const trySubmit = (value: string) => {
-    const ok = confirmSpaceSwitch(value);
+  const trySubmit = async (value: string) => {
+    const ok = await confirmSpaceSwitch(value);
     if (ok) {
       setPin('');
       setError('');
@@ -57,14 +59,14 @@ export function SpacePinPrompt({ inline = false }: SpacePinPromptProps) {
     setPin(digits);
     setError('');
     if (expectedLength > 0 && digits.length === expectedLength) {
-      trySubmit(digits);
+      void trySubmit(digits);
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!pin.trim()) return;
-    trySubmit(pin);
+    void trySubmit(pin);
   };
 
   if (inline) {
