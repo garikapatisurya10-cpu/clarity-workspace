@@ -2,6 +2,11 @@ name: Build macOS Standalone App (Clarity.dmg & Auto-Update)
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional release version override (defaults to src-tauri/tauri.conf.json version)'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -29,17 +34,23 @@ jobs:
       - name: Install Tauri CLI
         run: npm install -D @tauri-apps/cli@2
 
-      - name: Stamp release version (0.2.<run_number>)
+      - name: Resolve release version (from input or tauri.conf.json)
         run: |
-          VERSION="0.2.${{ github.run_number }}"
+          INPUT_VER="${{ inputs.version }}"
+          if [ -n "$INPUT_VER" ]; then
+            VERSION="$INPUT_VER"
+            node -e "
+              const fs = require('fs');
+              const p = 'src-tauri/tauri.conf.json';
+              const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
+              cfg.version = '$VERSION';
+              fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+            "
+          else
+            VERSION=$(node -e "console.log(JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version)")
+          fi
           echo "RELEASE_VERSION=$VERSION" >> $GITHUB_ENV
-          node -e "
-            const fs = require('fs');
-            const p = 'src-tauri/tauri.conf.json';
-            const cfg = JSON.parse(fs.readFileSync(p, 'utf8'));
-            cfg.version = '$VERSION';
-            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
-          "
+          echo "Resolved macOS release version: v$VERSION"
 
       - name: Build Clarity.app and Clarity.dmg (Apple Silicon)
         env:
@@ -56,6 +67,7 @@ jobs:
         with:
           tag_name: v${{ env.RELEASE_VERSION }}
           name: Clarity v${{ env.RELEASE_VERSION }}
+          make_latest: true
           body: |
             Automated macOS Apple Silicon build for Clarity v${{ env.RELEASE_VERSION }}.
             - **In-app update:** Open Clarity → Settings → Check for Updates.
